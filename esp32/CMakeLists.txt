@@ -11,6 +11,7 @@ set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
 # OpenFlash core
 
 add_library(openflash_core STATIC
+    openflash_esp32/src/multiboot.cpp
     openflash_esp32/src/protocol.cpp
     openflash_esp32/src/packet_stream_parser.cpp
     openflash_esp32/src/request_handler.cpp
@@ -24,6 +25,8 @@ target_include_directories(openflash_core PUBLIC
     ${CMAKE_CURRENT_SOURCE_DIR}/openflash_esp32/src
     ${CMAKE_CURRENT_SOURCE_DIR}/../protocol
 )
+
+target_include_directories(openflash_core PRIVATE tests/host)
 
 # Request sender
 
@@ -94,3 +97,7 @@ add_test(
     NAME openflash_protocol
     COMMAND test_openflash_protocol
 )
+
+add_executable(test_multiboot tests/test_multiboot.cpp)
+target_link_libraries(test_multiboot PRIVATE openflash_core)
+add_test(NAME multiboot COMMAND test_multiboot)

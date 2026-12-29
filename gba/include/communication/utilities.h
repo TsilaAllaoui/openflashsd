@@ -17,6 +17,9 @@ namespace openflash
         extern uint8_t received_byte;
         extern openflash::gba::packet_stream_parser parser;
 
+        // Shared by the APIs because each protocol object takes about 4 KiB of EWRAM.
+        extern protocol received_packet;
+
         void send_packet(const uint8_t *payload, uint16_t payload_size, openflash::command cmd);
         bool receive_packet(protocol &packet);
 

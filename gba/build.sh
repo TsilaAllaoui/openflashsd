@@ -10,7 +10,7 @@ if [ -n "$1" ]; then
 fi
 
 # build
-make -j$(nproc) OPENFLASH_MOCK=1 OPENFLASH_DEBUG=0
+make -j$(nproc) OPENFLASH_MOCK=0 OPENFLASH_DEBUG=0
 
 # run emulator
-mgba-qt openflashsd.gba
+mgba-qt gba.gba

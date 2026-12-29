@@ -178,5 +178,19 @@ namespace openflash
             root.close();
             return true;
         }
+
+        bool sd_filesystem::read_rom_header(const std::string &path, std::vector<uint8_t> &header)
+        {
+            File file = SD.open(path.c_str(), FILE_READ);
+
+            if (!file || file.isDirectory())
+                return false;
+
+            header.resize(rom_header_size);
+            const size_t count = file.read(header.data(), header.size());
+            file.close();
+
+            return count == header.size();
+        }
     }
 }

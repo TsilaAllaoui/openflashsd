@@ -27,12 +27,13 @@ namespace openflash
             _text_sprites(),
             _cursor_sprite(bn::sprite_items::cursor.create_sprite(screen_left + 12, file_y)),
             _icons(),
-            _empty_folder_popup(),
+            _message_popup(),
             _browser_state(),
             _history(),
             _current_path("/"),
             _restore_history(true),
             _file_filter(file_filter),
+            _pending_rom_infos_request(false),
             _pending_cart_infos_request(false),
             _requested_scene_type(),
             _loading_files(true)
@@ -79,7 +80,7 @@ namespace openflash
             set_current_path(path);
 
             // A folder-specific popup must never survive navigation.
-            _empty_folder_popup.reset();
+            _message_popup.reset();
 
             /*
              * Mark the browser as loading immediately, before sending the
@@ -166,15 +167,15 @@ namespace openflash
                  * When B closes it, update() immediately navigates to the
                  * parent before render_file_list() can create it again.
                  */
-                if (!_empty_folder_popup)
+                if (!_message_popup)
                 {
-                    _empty_folder_popup.emplace(
+                    _message_popup.emplace(
                         "Empty folder!",
                         true,
                         false,
                         &_cursor_sprite);
 
-                    _empty_folder_popup->render();
+                    _message_popup->render();
                 }
 
                 return false;
@@ -427,15 +428,58 @@ namespace openflash
              * Because request_parent_folder() starts a new directory request,
              * the empty popup cannot be recreated in a loop.
              */
-            if (_empty_folder_popup)
+            if (_message_popup)
             {
-                _empty_folder_popup->update();
+                _message_popup->update();
 
-                if (!_empty_folder_popup->is_open())
+                if (!_message_popup->is_open())
                 {
-                    _empty_folder_popup.reset();
-                    request_parent_folder();
+                    _message_popup.reset();
+
+                    // The other message, a ROM read error, stays in the current folder.
+                    if (api::filesystem_api::instance().get_files_response().empty())
+                        request_parent_folder();
                 }
+
+                return;
+            }
+
+            if (_pending_rom_infos_request)
+            {
+                auto &rom_api =
+                    api::rom_info_api::instance();
+
+                rom_api.update();
+
+                if (!rom_api.response_available())
+                    return;
+
+                _pending_rom_infos_request = false;
+
+                const auto &rom_infos =
+                    rom_api.get_rom_infos_response();
+
+                if (!rom_infos.has_value())
+                {
+                    _message_popup.emplace(
+                        "Can't read ROM",
+                        true,
+                        false,
+                        &_cursor_sprite);
+
+                    _message_popup->render();
+                    return;
+                }
+
+                flash_context::instance().set_current_rom_infos(
+                    rom_infos.value());
+
+                _requested_scene_type =
+                    scene_type::FLASH_SCREEN;
+
+                _pending_cart_infos_request = true;
+
+                api::cart_api::instance().request_cart_infos();
 
                 return;
             }
@@ -473,15 +517,15 @@ namespace openflash
              */
             if (files.empty())
             {
-                if (!_empty_folder_popup)
+                if (!_message_popup)
                 {
-                    _empty_folder_popup.emplace(
+                    _message_popup.emplace(
                         "Empty folder!",
                         true,
                         false,
                         &_cursor_sprite);
 
-                    _empty_folder_popup->render();
+                    _message_popup->render();
                 }
 
                 return;
@@ -637,22 +681,10 @@ namespace openflash
 
                 if (file.is_gba_file())
                 {
-                    auto rom_infos =
-                        api::rom_info_api::instance().get_current_rom_infos(
-                            file);
+                    _pending_rom_infos_request = true;
 
-                    if (!rom_infos.has_value())
-                        return;
-
-                    flash_context::instance().set_current_rom_infos(
-                        rom_infos.value());
-
-                    _requested_scene_type =
-                        scene_type::FLASH_SCREEN;
-
-                    _pending_cart_infos_request = true;
-
-                    api::cart_api::instance().request_cart_infos();
+                    api::rom_info_api::instance().request_rom_infos(
+                        file);
 
                     return;
                 }

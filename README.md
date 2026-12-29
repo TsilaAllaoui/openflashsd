@@ -1,16 +1,21 @@
-## OpenFlashSD - GBA Cart flasher via SDCard and ESP32
+# OpenFlashSD
 
-### Working GBA frontend/screens side
-    - File browser
-    - Flashing rom
-    - Dump cartridge
-    - Backup/restore save
+[Build, run, debug and test OpenFlashSD](BUILDING.md) covers mGBA with Lua,
+GDB, multiboot, the ESP32-C3 firmware and SD card, and serial testing.
 
-### Working ESP32 side
-    - receive PING packet
-    - respond PONG to GBA
+- Run the virtual SD browser with `./tools/run_virtual.sh`.
+- Build both sides without flashing with `./tools/build_esp32.sh`.
+- [Set up the cable and SD card](BUILDING.md#check-the-connections), then use
+  `./tools/run_hw.sh --port COM16` and hold **Start + Select** at GBA power-on.
 
-## Pictures of GBA Side
+The GBA can browse the ESP32's SD card, show the details of a selected ROM
+and send debug messages. The ESP32
+also handles PING and returns sample cart information. Use the GBA mock
+build to try the flash, dump, backup and restore screens. The cartridge
+operations still need hardware integration.
+
+## GBA screens
+
 ![main_menu](images/main_menu.bmp)
 ![file_browser](images/file_browser.bmp)
 ![process](images/process.bmp)
@@ -19,8 +24,3 @@
 ![backup_save_process](images/backup_save_process.bmp)
 ![rom_infos](images/rom_infos.bmp)
 ![save_process](images/save_process.bmp)
-
-
-# TODO
-- Make ESP32 take all the remaining command as only PING works for now
-- Wire the two side for the rest of the commands

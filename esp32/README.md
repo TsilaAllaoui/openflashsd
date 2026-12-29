@@ -1,28 +1,12 @@
-# Building and running esp32 side
+# OpenFlashSD on ESP32-C3
 
-- To build use: `arduino-cli compile --fqbn "esp32:esp32:esp32c3:CDCOnBoot=cdc" --build-path build/esp32 openflash_esp32`
-    - or just use something like:
-    ```
-    @echo off
-    SET PORT=COM20
-    SET BAUD=115200
-    SET FIRMWARE_BIN=build/firmware.bin
+Run commands from the repository root. The sketch uses the shared
+[`protocol` library](../protocol/library.properties), USB CDC for logs and
+`Serial1` for GBA packets.
 
-    echo [1/2] Terminating any process using the serial port...
-    :: Kill common background CLI tools that lock ports
-    taskkill /F /IM python.exe /T 2>nul
-    taskkill /F /IM esptool.exe /T 2>nul
-    taskkill /F /IM putty.exe /T 2>nul
-    :: Wait 1 second to ensure Windows releases the OS handle
-    timeout /t 1 /nobreak >nul
+Use `./tools/run_hw.sh` to bundle the GBA image, upload and monitor.
+A direct Arduino sketch build starts in UART-only mode.
 
-    echo [2/2] Flashing ESP32-C3...
-    arduino-cli compile --fqbn "esp32:esp32:esp32c3:CDCOnBoot=cdc" --upload --port COM20 --build-path build/esp32 openflash_esp32
-
-    if %ERRORLEVEL% NEQ 0 (
-        echo [ERROR] Flashing failed. Exiting without opening monitor.
-        pause
-        exit /b %ERRORLEVEL%
-    )
-    ```
-- Use `tools/sender.py` to send packet bytes to esp32 side and test
+- [Build the firmware, check GPIO assignments and prepare the SD card](../BUILDING.md#esp32-c3-and-sd-card)
+- [Run native protocol tests without a board](../BUILDING.md#run-the-native-protocol-tests)
+- [Test with the Python sender or a GBA](../BUILDING.md#test-the-hardware)

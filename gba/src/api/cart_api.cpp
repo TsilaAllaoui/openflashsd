@@ -1,6 +1,8 @@
 #include "cart_api.h"
 #include "bn_assert.h"
 
+#include "rom_info_api.h"
+
 #ifdef USEMOCK
 #include "bn_random.h"
 #include "mock/mocks.h"
@@ -42,8 +44,6 @@ namespace openflash
             _response_ready = false;
 #ifdef USEMOCK
             _mock_frames = 15;
-#else
-            // Request cart information from ESP32 here.
 #endif
         }
 
@@ -68,7 +68,27 @@ namespace openflash
             _loading = false;
             _response_ready = true;
 #else
-            // Poll ESP32 response here. Keep _loading true until a complete response is available.
+            // The cartridge sits in the GBA slot, which the ESP32 cannot see, so read it here.
+            const auto *cart = reinterpret_cast<const volatile uint16_t *>(0x08000000);
+            uint8_t header[rom_header_size];
+
+            for (size_t i = 0; i < rom_header_size; i += 2)
+            {
+                const uint16_t value = cart[i / 2];
+                header[i] = static_cast<uint8_t>(value & 0xFF);
+                header[i + 1] = static_cast<uint8_t>(value >> 8);
+            }
+
+            _current_cart_infos.emplace();
+            _current_cart_infos->cart_rom_infos = parse_rom_header(header);
+
+            if (_current_cart_infos->cart_rom_infos.header_valid)
+                _current_cart_infos->name = _current_cart_infos->cart_rom_infos.name;
+            else
+                _current_cart_infos->name = "Empty or not detected";
+
+            _loading = false;
+            _response_ready = true;
 #endif
         }
 

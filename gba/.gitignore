@@ -9,3 +9,4 @@ compile_commands.json
 *.tar.xz
 *.7z
 *.zip
+/build_mb/

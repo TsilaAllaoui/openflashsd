@@ -18,6 +18,7 @@ namespace openflash
             bool begin();
             bool ready() const;
             bool list_directory(const std::string &path, std::vector<file_entry> &entries);
+            bool read_rom_header(const std::string &path, std::vector<uint8_t> &header);
         };
     }
 }

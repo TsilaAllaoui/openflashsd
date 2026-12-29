@@ -16,6 +16,7 @@ namespace openflash
         uint8_t sequence_number = 0;
         uint8_t received_byte = 0;
         BN_DATA_EWRAM openflash::gba::packet_stream_parser parser;
+        BN_DATA_EWRAM protocol received_packet;
 
         namespace
         {

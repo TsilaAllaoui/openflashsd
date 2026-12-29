@@ -32,12 +32,13 @@ namespace openflash
             bn::vector<bn::sprite_ptr, max_file_count> _text_sprites;
             bn::sprite_ptr _cursor_sprite;
             bn::vector<bn::sprite_ptr, max_file_count_pagination> _icons;
-            bn::optional<pop_up> _empty_folder_popup;
+            bn::optional<pop_up> _message_popup;
             file_browser_state _browser_state;
             bn::vector<int, max_navigation_depth> _history;
             bn::string<max_file_path_character> _current_path;
             bool _restore_history;
             bn::optional<file_type> _file_filter;
+            bool _pending_rom_infos_request;
             bool _pending_cart_infos_request;
             scene_type _requested_scene_type;
 

@@ -74,6 +74,9 @@ local CMD_GET_CART_INFO =
 local CMD_LIST_FILES =
     0x03
 
+local CMD_GET_ROM_INFO =
+    0x04
+
 local CMD_DEBUG =
     0x09
 
@@ -2669,6 +2672,96 @@ end
 
 
 --------------------------------------------------
+-- Handle GET_ROM_INFO
+--
+-- The mock files have no content, so build a valid
+-- cartridge header with a title taken from the file name.
+--------------------------------------------------
+
+local function mock_file_exists(path)
+
+    for _, files in pairs(MOCK_FILES) do
+        for _, file in ipairs(files) do
+            if file.path == path then
+                return true
+            end
+        end
+    end
+
+    return false
+
+end
+
+
+local function handle_get_rom_info(
+    sequence,
+    payload
+)
+
+    local path =
+        read_request_path(payload)
+
+    log("GET_ROM_INFO path=" .. tostring(path))
+
+    if not mock_file_exists(path) then
+
+        send_status_response(
+            sequence,
+            CMD_GET_ROM_INFO,
+            STATUS_NOT_FOUND
+        )
+
+        return
+
+    end
+
+    local header = {}
+
+    for i = 1, 0xC0 do
+        header[i] = 0
+    end
+
+    -- Offsets are 0-based like the header layout, Lua tables are 1-based.
+    local function put(offset, text)
+        for i = 1, #text do
+            header[offset + i] = string.byte(text, i)
+        end
+    end
+
+    local title =
+        string.match(path, "([^/]+)%.gba$") or "TEST ROM"
+
+    put(0xA0, string.upper(string.sub(title, 1, 12)))
+    put(0xAC, "TEST")
+    put(0xB0, "01")
+    header[0xB2 + 1] = 0x96
+
+    local sum = 0x19
+
+    for offset = 0xA0, 0xBC do
+        sum = sum + header[offset + 1]
+    end
+
+    header[0xBD + 1] = (-sum) & 0xFF
+
+    local response = {}
+
+    append_u8(response, STATUS_OK)
+
+    for i = 1, #header do
+        response[#response + 1] = header[i]
+    end
+
+    send_response(
+        sequence,
+        CMD_GET_ROM_INFO,
+        response
+    )
+
+end
+
+
+--------------------------------------------------
 -- Handle packet received from GBA
 --------------------------------------------------
 
@@ -2780,6 +2873,23 @@ local function handle_packet(
     then
 
         handle_list_files(
+            sequence,
+            payload
+        )
+
+        return
+
+    end
+
+    --------------------------------------------------
+    -- GET_ROM_INFO
+    --------------------------------------------------
+
+    if
+        command == CMD_GET_ROM_INFO
+    then
+
+        handle_get_rom_info(
             sequence,
             payload
         )

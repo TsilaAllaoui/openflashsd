@@ -11,8 +11,8 @@ OPENFLASH_MOCK="${OPENFLASH_MOCK:-1}"
 OPENFLASH_DEBUG="${OPENFLASH_DEBUG:-0}"
 OPENFLASH_LUA="${OPENFLASH_LUA:-0}"
 
-ROM="${OPENFLASH_ROM:-$GBA_DIR/gba.gba}"
-ELF="${OPENFLASH_ELF:-$GBA_DIR/gba.elf}"
+TARGET=gba
+BUILD=build
 
 LUA_TEMPLATE="$GBA_DIR/lua/uart_template.lua"
 LUA_RUNTIME="$GBA_DIR/build/uart_runtime.lua"
@@ -28,6 +28,7 @@ usage()
     echo
     echo "Options:"
     echo "  --clean     Clean the GBA build before compiling"
+    echo "  --multiboot Build the release UART image for the ESP32 loader"
     echo "  --maps      Regenerate C++ map files from TMX files before building"
     echo "  --run       Run the generated ROM with mGBA after building"
     echo "  --help      Show this help"
@@ -206,6 +207,14 @@ do
             CLEAN_BUILD=1
             ;;
 
+        --multiboot)
+            TARGET=gba_mb
+            BUILD=build_mb
+            OPENFLASH_MOCK=0
+            OPENFLASH_DEBUG=0
+            OPENFLASH_LUA=0
+            ;;
+
         --maps)
             GENERATE_MAPS=1
             ;;
@@ -231,14 +240,24 @@ do
 done
 
 
+ROM="${OPENFLASH_ROM:-$GBA_DIR/$TARGET.gba}"
+ELF="${OPENFLASH_ELF:-$GBA_DIR/$TARGET.elf}"
+make_args=(-C "$GBA_DIR" TARGET="$TARGET" BUILD="$BUILD")
+stamp="$GBA_DIR/$BUILD/.openflash-mode"
+mode="$TARGET:$OPENFLASH_MOCK:$OPENFLASH_DEBUG:$OPENFLASH_LUA"
+
+# Butano's object dependencies do not include changes to compiler flags.
+if [[ -d "$GBA_DIR/$BUILD" && ( ! -f "$stamp" || "$(cat "$stamp")" != "$mode" ) ]]
+then
+    CLEAN_BUILD=1
+fi
+
 if [ "$CLEAN_BUILD" -eq 1 ]
 then
     echo "Cleaning GBA build..."
     echo
 
-    make \
-        -C "$GBA_DIR" \
-        clean
+    make "${make_args[@]}" clean
 fi
 
 
@@ -263,12 +282,12 @@ echo "  JOBS=$JOBS"
 echo
 
 
-make \
-    -C "$GBA_DIR" \
+make "${make_args[@]}" \
     -j"$JOBS" \
     OPENFLASH_MOCK="$OPENFLASH_MOCK" \
     OPENFLASH_DEBUG="$OPENFLASH_DEBUG" \
     OPENFLASH_LUA="$OPENFLASH_LUA"
+printf '%s\n' "$mode" > "$stamp"
 
 
 if [ "$OPENFLASH_LUA" -eq 1 ]

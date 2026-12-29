@@ -63,6 +63,17 @@ namespace openflash
                     handle_list_files(request, responses);
                     break;
 
+                case command::GET_ROM_INFO:
+                {
+                    protocol response;
+                    response.protocol_version = current_protocol_version;
+                    response.sequence_number = request.sequence_number;
+                    response.cmd = request.cmd;
+                    handle_get_rom_info(request, response.payload);
+                    responses.emplace_back(response);
+                    break;
+                }
+
                 case command::DEBUG:
                 {
                     protocol response;
@@ -235,6 +246,26 @@ namespace openflash
             responses.emplace_back(response);
 
             Serial.println("Success gettting files!");
+        }
+
+        void request_handler::handle_get_rom_info(const protocol &request, std::vector<uint8_t> &payload)
+        {
+            size_t offset = 0;
+            std::string path;
+            std::vector<uint8_t> header;
+            status result = status::OK;
+
+            if (!read_string(request.payload, offset, path) || offset != request.payload.size())
+                result = status::INVALID_PAYLOAD;
+            else if (!_filesystem.ready())
+                result = status::NOT_READY;
+            else if (!_filesystem.read_rom_header(path, header))
+                result = status::NOT_FOUND;
+
+            append_u8(payload, static_cast<uint8_t>(result));
+
+            if (result == status::OK)
+                payload.insert(payload.end(), header.begin(), header.end());
         }
 
         void request_handler::handle_debug(const protocol &request, std::vector<uint8_t> &response)

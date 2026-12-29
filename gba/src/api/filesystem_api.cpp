@@ -16,13 +16,6 @@ namespace openflash
     {
         namespace api
         {
-#ifndef USEMOCK
-            namespace
-            {
-                BN_DATA_EWRAM protocol received_packet;
-            }
-#endif
-
             filesystem_api::filesystem_api() :
                 _files(),
                 _file_filter(),

@@ -2,6 +2,10 @@
 
 #include "common.h"
 #include "src/constants.h"
+#include "src/drivers/gba_link.h"
+#if __has_include("boot_image.h")
+#include "boot_image.h"
+#endif
 #include "src/request_handler.h"
 #include "src/packet_stream_parser.h"
 #include "src/drivers/sd_filesystem.h"
@@ -71,14 +75,18 @@ void setup()
 {
     Serial.begin(115200); // USB debug console
 
-    Serial1.begin(115200, SERIAL_8N1, PIN_SO, PIN_SI); // GBA communication
-
     if (!filesystem.begin())
     {
         Serial.println("Failed to initialize SD card");
         while (true)
-            ;
+            delay(1000);
     }
+
+#ifdef OPENFLASH_BOOT_IMAGE
+    boot_gba(boot_image, sizeof(boot_image));
+#endif
+    Serial1.begin(115200, SERIAL_8N1, PIN_SO, PIN_SI);
+    Serial.println("OpenFlash UART ready at 115200");
 }
 
 void loop()

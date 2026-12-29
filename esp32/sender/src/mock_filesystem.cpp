@@ -159,5 +159,18 @@ namespace openflash
             entries.assign(files.begin(), files.end());
             return true;
         }
+
+        bool mock_filesystem::read_rom_header(const std::string &path, std::vector<uint8_t> &header)
+        {
+            if (path != "/test.gba")
+                return false;
+
+            // Each byte is its own offset, so tests can spot shifted data.
+            header.resize(0xC0);
+            for (size_t i = 0; i < header.size(); i++)
+                header[i] = static_cast<uint8_t>(i);
+
+            return true;
+        }
     }
 }

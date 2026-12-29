@@ -684,6 +684,52 @@ bool test_non_consummed_file_list()
     return true;
 }
 
+bool test_rom_info()
+{
+    std::cout << "[TEST] ROM header lookup" << std::endl;
+
+    mock_filesystem fs;
+    request_handler handler(fs);
+
+    protocol request;
+    request.protocol_version = current_protocol_version;
+    request.sequence_number = 42;
+    request.cmd = command::GET_ROM_INFO;
+
+    auto reply_for = [&](const std::string &path)
+    {
+        request.payload.clear();
+        append_string(request.payload, path);
+        return handler.handle(request);
+    };
+
+    auto found = reply_for("/test.gba");
+
+    if (found.size() != 1 || !check_packet(found[0], command::GET_ROM_INFO, 42))
+        return false;
+
+    const auto &payload = found[0].payload;
+
+    if (payload.size() != 1 + rom_header_size || payload[0] != static_cast<uint8_t>(status::OK))
+        return false;
+
+    for (size_t i = 0; i < rom_header_size; i++)
+        if (payload[1 + i] != i)
+            return false;
+
+    auto missing = reply_for("/missing.gba");
+
+    if (missing.size() != 1 || missing[0].payload != std::vector<uint8_t>{static_cast<uint8_t>(status::NOT_FOUND)})
+        return false;
+
+    // Declares a 5-byte path but only carries one byte.
+    request.payload = {5, 0, '/'};
+    auto malformed = handler.handle(request);
+
+    return malformed.size() == 1
+           && malformed[0].payload == std::vector<uint8_t>{static_cast<uint8_t>(status::INVALID_PAYLOAD)};
+}
+
 int main()
 {
     std::cout << "========== OPENFLASH PROTOCOL TEST ==========" << std::endl;
@@ -691,7 +737,7 @@ int main()
     bool success = test_normal_packet() && test_garbage_before_packet() && test_corrupted_packet()
                    && test_incomplete_packet() && test_back_to_back_packets() && test_random_stream()
                    && test_nested_resynchronization() && test_ping_round_trip() && test_pings_round_trips_with_timeout()
-                   && test_non_consummed_file_list();
+                   && test_non_consummed_file_list() && test_rom_info();
 
     std::cout << std::endl;
 

@@ -16,6 +16,7 @@ namespace openflash
             mock_filesystem();
             virtual bool ready() const;
             virtual bool list_directory(const std::string &path, std::vector<file_entry> &entries);
+            virtual bool read_rom_header(const std::string &path, std::vector<uint8_t> &header);
         };
     }
 }

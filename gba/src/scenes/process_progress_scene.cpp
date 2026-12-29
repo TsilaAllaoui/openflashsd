@@ -272,10 +272,16 @@ namespace openflash
 
             set_content_priority(1);
 
+#ifdef USEMOCK
             auto &process_api = api::process_info_api::instance();
             process_api.start_process(type);
             process_api.request_process_infos();
             _pending_process_infos_request = request_status::PENDING;
+#else
+            // Nothing writes to or dumps the cartridge yet. Closing this returns to the main menu.
+            _pop_up.emplace("Not implemented yet", true, false);
+            _pop_up->render();
+#endif
         }
 
         void process_progress_scene::exit()

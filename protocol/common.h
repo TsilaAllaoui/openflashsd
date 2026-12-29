@@ -17,6 +17,10 @@ namespace openflash
     static constexpr uint16_t max_payload_size = 4096;
     constexpr size_t max_packet_size = minimum_packet_size + max_payload_size;
 
+    // GET_ROM_INFO: the request is a length-prefixed path. The reply is a status
+    // byte, followed on success by the raw cartridge header of that file.
+    constexpr size_t rom_header_size = 0xC0;
+
     enum class command : uint8_t
     {
         PING = 0x01,
