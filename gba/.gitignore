@@ -10,3 +10,4 @@ compile_commands.json
 *.7z
 *.zip
 /build_mb/
+/virtual_sd/

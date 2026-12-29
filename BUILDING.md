@@ -46,9 +46,10 @@ No ESP32, physical SD card or separate Lua process is needed.
 **Current scope.** Directory listing, ROM information and debug messages are
 wired through the GBA client. Selecting a `.gba` file reads its header from the
 SD card. The GBA reads the inserted cartridge's header itself, because the
-ESP32 has no connection to the cartridge slot. Save types show as `UNKNOWN`.
-ROM flashing, dumping, save backup and restore only have simulated UI flows.
-In Lua or hardware mode they show **Not implemented yet**.
+ESP32 has no connection to the cartridge slot. ROM dumps and save backups are
+sent over the link and stored on the SD card, see [Back up a cartridge](#back-up-a-cartridge).
+ROM flashing and save restore only have simulated UI flows. Save types of
+`.gba` files on the SD card show as `UNKNOWN`.
 
 ## GBA setup
 
@@ -127,6 +128,13 @@ mgba-qt -2 --script gba/build/uart_runtime.lua gba/gba.gba
 5. **F6** on the keyboard injects a PING from Lua into the GBA receive buffer.
    The current GBA client only consumes listing replies. Use **Start** and
    directory navigation to verify communication in both directions.
+
+Backups are real files in `gba/virtual_sd/dump` and `gba/virtual_sd/saves`. The
+emulated cartridge is OpenFlash itself, so a dump can be compared with the ROM:
+
+```bash
+cmp -n "$(stat -c%s gba/gba.gba)" gba/gba.gba "gba/virtual_sd/dump/ROM TITLE_SBTP.gba" && echo identical
+```
 
 If **Loading files...** stays up, close mGBA and repeat the clean Lua build.
 Check that the generated script loaded and that its logged address matches
@@ -224,7 +232,7 @@ The link cable's signal named SD is separate from the SPI card reader.
 
 Start with a readable card containing a folder such as `/gba` and a small
 homebrew file with a lowercase `.gba` extension. The driver checks `.gba`
-and `.sav` case-sensitively and reports file sizes as zero during listing.
+and `.sav` case-sensitively. File sizes come from the same directory read as the names.
 
 The optional `/openflash.cfg` goes at the card root. Defaults are a 4096-byte
 packet payload and 8 MHz SPI. [esp32/openflash.cfg.example](esp32/openflash.cfg.example)
@@ -346,6 +354,25 @@ adapter's port. At the sender prompt, try these one at a time.
 | Repeated waiting, especially `FFFF` or `0000` | Check SC on GPIO 7, SO on GPIO 5, SI on GPIO 6, shared ground and the BIOS boot screen. |
 | Header, offset or CRC error | Note the exchange number and reply. The ESP32 retries. Restart the GBA with Start + Select if the BIOS has left receive mode. |
 | Start logs, browser waits | Check SD listing logs and the GPIO 6 → GBA SI connection. |
+
+### Back up a cartridge
+
+Update the ESP32 with `./tools/run_hw.sh` first. Then choose the dump screen or
+**Save process > Backup** in the menu. The first look at a cartridge can take
+several seconds, because the GBA searches the whole ROM for its save type.
+
+- Files go to `/dump/NAME_CODE.gba` and `/saves/NAME_CODE.sav`. Existing files
+  are kept and the new one gets `_2`, `_3` and so on.
+- The link carries about 11 KB/s at most. A 16 MiB ROM needs at least 25 minutes
+  and a 32 MiB ROM at least 50. A 128 KiB save needs at least 12 seconds.
+- **B** stops a backup. The ESP32 then deletes the unfinished `.part` file.
+- Dump a ROM twice and compare the two files before relying on it.
+
+| Limit | Result |
+| --- | --- |
+| 128 KiB flash game patched to use SRAM | **Patched save, no backup** |
+| EEPROM game patched to use SRAM | The ROM still names EEPROM, so the backup can be wrong |
+| Reproduction cartridge with a chip larger than its game | The dump can have the size of the chip |
 
 ## Verification
 

@@ -13,6 +13,7 @@ namespace openflash
         {
             bn::string<max_cart_character_name> name;
             rom_infos cart_rom_infos;
+            uint32_t rom_size = 0; // 0 until the cartridge has been fully identified
         };
     }
 }

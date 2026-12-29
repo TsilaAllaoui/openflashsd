@@ -124,6 +124,15 @@ namespace openflash
                 case openflash::command::DEBUG:
                     return "DEBUG";
 
+                case openflash::command::BEGIN_FILE:
+                    return "BEGIN_FILE";
+
+                case openflash::command::WRITE_FILE:
+                    return "WRITE_FILE";
+
+                case openflash::command::END_FILE:
+                    return "END_FILE";
+
                 default:
                     return "UNKNOWN";
             }

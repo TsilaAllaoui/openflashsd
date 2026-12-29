@@ -18,6 +18,13 @@ namespace openflash
                 bool _response_ready;
 #ifdef USEMOCK
             int _mock_frames;
+#else
+            // Identifying a cartridge means reading its whole ROM, so remember the last one.
+            save_type _known_save_type = save_type::UNKNOWN;
+            uint32_t _known_rom_size = 0;
+            uint32_t _scan_offset = 0;
+            uint16_t _known_header_crc = 0;
+            bool _identify = false;
 #endif
 
             cart_api();
@@ -25,7 +32,8 @@ namespace openflash
         public:
             ~cart_api() = default;
             static cart_api &instance();
-            void request_cart_infos();
+            // identify = false skips the ROM size and save type, which can take several seconds.
+            void request_cart_infos(bool identify = true);
             void update();
             bool response_available() const;
             const cart_infos &get_cart_infos_response() const;

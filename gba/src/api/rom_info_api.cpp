@@ -73,11 +73,13 @@ namespace openflash
                 auto header = mock::get_gba_header(file.path);
                 auto infos = mock::get_gba_file_info(header.data());
                 infos.file_path = file.path;
+                infos.file_size = file.size;
                 _current_rom_infos.emplace(infos);
                 _loading = false;
                 _response_ready = true;
 #else
                 _file_path = file.path;
+                _file_size = file.size;
                 _loading = true;
                 _response_ready = false;
                 _frames_left = response_timeout_frames;
@@ -118,6 +120,7 @@ namespace openflash
                     {
                         _current_rom_infos.emplace(parse_rom_header(payload.data() + 1));
                         _current_rom_infos->file_path = _file_path;
+                        _current_rom_infos->file_size = _file_size;
                     }
 
                     _loading = false;

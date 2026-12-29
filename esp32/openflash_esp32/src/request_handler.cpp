@@ -74,6 +74,33 @@ namespace openflash
                     break;
                 }
 
+                case command::BEGIN_FILE:
+                case command::WRITE_FILE:
+                case command::END_FILE:
+                {
+                    protocol response;
+                    response.protocol_version = current_protocol_version;
+                    response.sequence_number = request.sequence_number;
+                    response.cmd = request.cmd;
+
+                    status result;
+
+                    if (request.cmd == command::BEGIN_FILE)
+                        result = handle_begin_file(request);
+                    else if (request.cmd == command::WRITE_FILE)
+                        result = handle_write_file(request);
+                    else
+                        result = handle_end_file();
+
+                    append_u8(response.payload, static_cast<uint8_t>(result));
+
+                    if (request.cmd == command::BEGIN_FILE && result == status::OK)
+                        append_string(response.payload, _final_path);
+
+                    responses.emplace_back(response);
+                    break;
+                }
+
                 case command::DEBUG:
                 {
                     protocol response;
@@ -266,6 +293,121 @@ namespace openflash
 
             if (result == status::OK)
                 payload.insert(payload.end(), header.begin(), header.end());
+        }
+
+        std::string request_handler::free_path(const std::string &path)
+        {
+            if (!_filesystem.exists(path))
+                return path;
+
+            const size_t dot = path.rfind('.');
+            const std::string base = path.substr(0, dot);
+            const std::string extension = dot == std::string::npos ? "" : path.substr(dot);
+
+            for (int number = 2; number < 1000; number++)
+            {
+                const std::string candidate = base + "_" + std::to_string(number) + extension;
+
+                if (!_filesystem.exists(candidate))
+                    return candidate;
+            }
+
+            return "";
+        }
+
+        void request_handler::discard_file()
+        {
+            if (!_receiving)
+                return;
+
+            _receiving = false;
+            _filesystem.close_file();
+            _filesystem.remove_file(_temporary_path);
+        }
+
+        status request_handler::handle_begin_file(const protocol &request)
+        {
+            size_t offset = 0;
+            uint32_t size = 0;
+            std::string path;
+
+            if (!read_u32(request.payload, offset, size) || !read_string(request.payload, offset, path)
+                || offset != request.payload.size() || size == 0 || path.empty() || path[0] != '/')
+                return status::INVALID_PAYLOAD;
+
+            if (!_filesystem.ready())
+                return status::NOT_READY;
+
+            // Also covers a repeated BEGIN_FILE after its reply got lost.
+            discard_file();
+            _end_status = status::ERROR;
+
+            _final_path = free_path(path);
+
+            if (_final_path.empty())
+                return status::ERROR;
+
+            _temporary_path = _final_path + ".part";
+
+            if (!_filesystem.create_file(_temporary_path))
+                return status::ERROR;
+
+            _file_size = size;
+            _written = 0;
+            _receiving = true;
+            return status::OK;
+        }
+
+        status request_handler::handle_write_file(const protocol &request)
+        {
+            size_t position = 0;
+            uint32_t offset = 0;
+
+            if (!_receiving)
+                return status::ERROR;
+
+            if (!read_u32(request.payload, position, offset) || position == request.payload.size())
+                return status::INVALID_PAYLOAD;
+
+            const uint32_t size = static_cast<uint32_t>(request.payload.size() - position);
+
+            // The GBA repeats a block when our reply got lost. It is already on the card.
+            if (offset < _written && offset + size == _written)
+                return status::OK;
+
+            if (offset != _written || size > _file_size - _written)
+                return status::INVALID_PAYLOAD;
+
+            if (!_filesystem.append_file(request.payload.data() + position, size))
+            {
+                discard_file();
+                return status::ERROR;
+            }
+
+            _written += size;
+            return status::OK;
+        }
+
+        status request_handler::handle_end_file()
+        {
+            // A repeated END_FILE returns the first answer again.
+            if (!_receiving)
+                return _end_status;
+
+            if (_written != _file_size)
+            {
+                discard_file();
+                return _end_status;
+            }
+
+            _receiving = false;
+
+            if (_filesystem.close_file() && _filesystem.rename_file(_temporary_path, _final_path))
+                _end_status = status::OK;
+            else
+                _filesystem.remove_file(_temporary_path);
+
+            return _end_status;
         }
 
         void request_handler::handle_debug(const protocol &request, std::vector<uint8_t> &response)

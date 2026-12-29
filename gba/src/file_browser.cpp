@@ -15,6 +15,7 @@
 #include "api/save_info_api.h"
 #include "api/filesystem_api.h"
 #include "scene_state_machine.h"
+#include "utilities/string_helpers.h"
 #include "utilities/text_helpers.h"
 #include "common_variable_8x16_sprite_font.h"
 
@@ -341,19 +342,10 @@ namespace openflash
                 {
                     size_text = "<DIR>";
                 }
-                else if (file.size < 1024 * 1024)
-                {
-                    size_text =
-                        bn::to_string<32>(
-                            file.size / 1024) +
-                        "KiB";
-                }
                 else
                 {
                     size_text =
-                        bn::to_string<32>(
-                            file.size / (1024 * 1024)) +
-                        "MiB";
+                        string_helpers::format_size(file.size);
                 }
 
                 text_helpers::draw_right(
@@ -479,7 +471,7 @@ namespace openflash
 
                 _pending_cart_infos_request = true;
 
-                api::cart_api::instance().request_cart_infos();
+                api::cart_api::instance().request_cart_infos(false);
 
                 return;
             }
@@ -706,7 +698,7 @@ namespace openflash
 
                     _pending_cart_infos_request = true;
 
-                    api::cart_api::instance().request_cart_infos();
+                    api::cart_api::instance().request_cart_infos(false);
 
                     return;
                 }

@@ -100,12 +100,19 @@ void loop()
         if (!request)
             continue;
 
-        Serial.println("Received request:");
-        printProtocol(*request);
+        // Printing every backup block would slow the transfer down several times.
+        const bool verbose = request->cmd != openflash::command::WRITE_FILE;
+
+        if (verbose)
+        {
+            Serial.println("Received request:");
+            printProtocol(*request);
+        }
 
         auto responses = handler.handle(*request);
 
-        Serial.println("Request handled correclty with " + String(responses.size()) + " responses!");
+        if (verbose)
+            Serial.println("Request handled correclty with " + String(responses.size()) + " responses!");
 
         for (const auto &response : responses)
         {
@@ -124,8 +131,12 @@ void loop()
 
             if (!bytes.empty())
             {
-                Serial.println("Response sent to GBA: ");
-                printProtocol(response);
+                if (verbose)
+                {
+                    Serial.println("Response sent to GBA: ");
+                    printProtocol(response);
+                }
+
                 Serial1.write(bytes.data(), bytes.size());
             }
         }

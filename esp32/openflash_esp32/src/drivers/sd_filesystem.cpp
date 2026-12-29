@@ -2,6 +2,7 @@
 #include <FS.h>
 #include <SD.h>
 #include <SPI.h>
+#include <ff.h>
 
 #include <filesystem>
 
@@ -133,49 +134,47 @@ namespace openflash
             Serial.println();
             entries.clear();
 
-            if (!_ready)
+            if (!_ready || path.empty())
                 return false;
 
-            File root = SD.open(path.c_str());
+            // Arduino's directory API drops the file size, and opening every file to ask for it
+            // is slow. FatFs returns name, type and size together from the directory table.
+            // The SD card is the only FatFs drive, so it is always drive 0.
+            FF_DIR directory;
 
-            if (!root)
+            if (f_opendir(&directory, ("0:" + path).c_str()) != FR_OK)
             {
-                Serial.print("Path not found at: ");
-                for (auto &c : path)
-                    Serial.print(static_cast<char>(c));
-                Serial.println();
-                return false;
-            }
-
-            if (!root.isDirectory())
-            {
-                root.close();
+                Serial.print("Can't open folder: ");
+                Serial.println(path.c_str());
                 return false;
             }
 
-            while (true)
+            const std::string prefix = path.back() == '/' ? path : path + "/";
+            FILINFO info;
+            FRESULT result;
+
+            while ((result = f_readdir(&directory, &info)) == FR_OK && info.fname[0] != '\0')
             {
-                bool is_directory = false;
-                String full_path = root.getNextFileName(&is_directory);
-
-                if (full_path.length() == 0)
-                    break;
-
-                // int separator = full_path.lastIndexOf('/');
-                // String file_name = separator >= 0 ? full_path.substring(separator + 1) : full_path;
+                const bool is_directory = (info.fattrib & AM_DIR) != 0;
 
                 file_entry entry;
-                entry.path = full_path.c_str();
+                entry.path = prefix + info.fname;
                 entry.type = get_file_type(entry.path, is_directory);
-                entry.size =
-                    0; // For now it's the bottleneck wo we will not use file size here, only in lazy loaiding or for only one file
+                entry.size = is_directory ? 0 : static_cast<uint32_t>(info.fsize);
                 entries.emplace_back(std::move(entry));
+            }
+
+            f_closedir(&directory);
+
+            if (result != FR_OK)
+            {
+                Serial.println("SD card read error while listing");
+                return false;
             }
 
             Serial.print("Files found count: ");
             Serial.println(entries.size());
 
-            root.close();
             return true;
         }
 
@@ -191,6 +190,45 @@ namespace openflash
             file.close();
 
             return count == header.size();
+        }
+
+        bool sd_filesystem::exists(const std::string &path)
+        {
+            return SD.exists(path.c_str());
+        }
+
+        bool sd_filesystem::create_file(const std::string &path)
+        {
+            _output_path = path;
+            _output_size = 0;
+            _output = SD.open(path.c_str(), FILE_WRITE, true);
+            return static_cast<bool>(_output);
+        }
+
+        bool sd_filesystem::append_file(const uint8_t *data, size_t size)
+        {
+            const size_t written = _output.write(data, size);
+            _output_size += written;
+            return written == size;
+        }
+
+        bool sd_filesystem::close_file()
+        {
+            _output.close();
+
+            // Writes are buffered, so a full card can go unnoticed until the file is closed.
+            File check = SD.open(_output_path.c_str(), FILE_READ);
+            return check && check.size() == _output_size;
+        }
+
+        bool sd_filesystem::rename_file(const std::string &from, const std::string &to)
+        {
+            return SD.rename(from.c_str(), to.c_str());
+        }
+
+        void sd_filesystem::remove_file(const std::string &path)
+        {
+            SD.remove(path.c_str());
         }
     }
 }

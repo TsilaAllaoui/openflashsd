@@ -12,6 +12,9 @@ namespace openflash
         {
         private:
             bool _ready = false;
+            fs::File _output;
+            std::string _output_path;
+            size_t _output_size = 0;
             file_type get_file_type(const std::string &path, bool is_directory);
 
         public:
@@ -19,6 +22,12 @@ namespace openflash
             bool ready() const;
             bool list_directory(const std::string &path, std::vector<file_entry> &entries);
             bool read_rom_header(const std::string &path, std::vector<uint8_t> &header);
+            bool exists(const std::string &path);
+            bool create_file(const std::string &path);
+            bool append_file(const uint8_t *data, size_t size);
+            bool close_file();
+            bool rename_file(const std::string &from, const std::string &to);
+            void remove_file(const std::string &path);
         };
     }
 }

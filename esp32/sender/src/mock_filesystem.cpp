@@ -172,5 +172,44 @@ namespace openflash
 
             return true;
         }
+
+        bool mock_filesystem::exists(const std::string &path)
+        {
+            return files.count(path) != 0;
+        }
+
+        bool mock_filesystem::create_file(const std::string &path)
+        {
+            _output_path = path;
+            files[path].clear();
+            return true;
+        }
+
+        bool mock_filesystem::append_file(const uint8_t *data, size_t size)
+        {
+            if (size > free_space)
+                return false;
+
+            free_space -= size;
+            files[_output_path].insert(files[_output_path].end(), data, data + size);
+            return true;
+        }
+
+        bool mock_filesystem::close_file()
+        {
+            return true;
+        }
+
+        bool mock_filesystem::rename_file(const std::string &from, const std::string &to)
+        {
+            files[to] = files[from];
+            files.erase(from);
+            return true;
+        }
+
+        void mock_filesystem::remove_file(const std::string &path)
+        {
+            files.erase(path);
+        }
     }
 }

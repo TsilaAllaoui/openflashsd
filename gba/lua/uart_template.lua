@@ -11,6 +11,10 @@
 local MAILBOX =
     0x02000000 -- CHANGE THIS
 
+-- Folder on this computer that receives ROM and save backups.
+local VIRTUAL_SD =
+    "" -- CHANGE THIS FOLDER
+
 
 --------------------------------------------------
 -- Mailbox layout
@@ -79,6 +83,15 @@ local CMD_GET_ROM_INFO =
 
 local CMD_DEBUG =
     0x09
+
+local CMD_BEGIN_FILE =
+    0x0A
+
+local CMD_WRITE_FILE =
+    0x0B
+
+local CMD_END_FILE =
+    0x0C
 
 local STATUS_OK =
     0x00
@@ -1840,6 +1853,23 @@ local f6_was_down =
 -- Logging
 --------------------------------------------------
 
+-- The captures above come from a firmware that did not send sizes, so give files
+-- plausible ones.
+for _, files in pairs(MOCK_FILES) do
+    for index, file in ipairs(files) do
+        if file.size == 0 and file.type ~= FILE_TYPE_FOLDER then
+            if file.type == FILE_TYPE_GBA then
+                file.size = (4 << (index % 4)) * 1024 * 1024
+            elseif file.type == FILE_TYPE_SAVE then
+                file.size = (32 << (index % 3)) * 1024
+            else
+                file.size = index * 700
+            end
+        end
+    end
+end
+
+
 local function log(text)
 
     console:log(
@@ -2298,10 +2328,13 @@ local function send_to_gba(
         write
     )
 
-    log(
-        "Peer -> GBA: " ..
-        hex_bytes(bytes)
-    )
+    -- Logging every block would slow down a backup.
+    if bytes[5] ~= CMD_WRITE_FILE then
+        log(
+            "Peer -> GBA: " ..
+            hex_bytes(bytes)
+        )
+    end
 
     return true
 
@@ -2762,6 +2795,197 @@ end
 
 
 --------------------------------------------------
+-- BEGIN_FILE, WRITE_FILE and END_FILE
+--
+-- Same rules as request_handler.cpp on the ESP32, but the files are written to
+-- VIRTUAL_SD on this computer.
+--------------------------------------------------
+
+local upload = nil
+local last_end_status = STATUS_ERROR
+
+
+local function read_u32(bytes, position)
+
+    return bytes[position] |
+        (bytes[position + 1] << 8) |
+        (bytes[position + 2] << 16) |
+        (bytes[position + 3] << 24)
+
+end
+
+
+local function file_exists(path)
+
+    local file = io.open(path, "rb")
+
+    if file then
+        file:close()
+        return true
+    end
+
+    return false
+
+end
+
+
+-- Never overwrite an older backup: NAME.gba, NAME_2.gba, NAME_3.gba...
+local function free_path(path)
+
+    if not file_exists(VIRTUAL_SD .. path) then
+        return path
+    end
+
+    local base, extension = string.match(path, "^(.*)(%.[^./]*)$")
+
+    if not base then
+        base, extension = path, ""
+    end
+
+    for number = 2, 999 do
+        local candidate = base .. "_" .. number .. extension
+
+        if not file_exists(VIRTUAL_SD .. candidate) then
+            return candidate
+        end
+    end
+
+    return nil
+
+end
+
+
+local function discard_upload()
+
+    if upload then
+        upload.file:close()
+        os.remove(upload.temporary_path)
+        upload = nil
+    end
+
+end
+
+
+local function handle_begin_file(sequence, payload)
+
+    local path_length = #payload >= 6 and (payload[5] | (payload[6] << 8)) or 0
+
+    if path_length == 0 or #payload ~= 6 + path_length then
+        send_status_response(sequence, CMD_BEGIN_FILE, STATUS_INVALID_PAYLOAD)
+        return
+    end
+
+    local size = read_u32(payload, 1)
+    local path = string.char(table.unpack(payload, 7))
+
+    if size == 0 or string.sub(path, 1, 1) ~= "/" or string.find(path, "..", 1, true) then
+        send_status_response(sequence, CMD_BEGIN_FILE, STATUS_INVALID_PAYLOAD)
+        return
+    end
+
+    if VIRTUAL_SD == "" then
+        warn("VIRTUAL_SD is not set, start with tools/run_virtual.sh")
+        send_status_response(sequence, CMD_BEGIN_FILE, STATUS_NOT_READY)
+        return
+    end
+
+    discard_upload()
+    last_end_status = STATUS_ERROR
+
+    local final_path = free_path(path)
+    local file, message
+
+    if final_path then
+        file, message = io.open(VIRTUAL_SD .. final_path .. ".part", "wb")
+    end
+
+    if not file then
+        warn("Cannot create " .. path .. ": " .. tostring(message))
+        send_status_response(sequence, CMD_BEGIN_FILE, STATUS_ERROR)
+        return
+    end
+
+    upload = {
+        file = file,
+        size = size,
+        written = 0,
+        path = VIRTUAL_SD .. final_path,
+        temporary_path = VIRTUAL_SD .. final_path .. ".part"
+    }
+
+    log("Receiving " .. upload.path .. " (" .. size .. " bytes)")
+
+    local response = {}
+    append_u8(response, STATUS_OK)
+    append_string(response, final_path)
+    send_response(sequence, CMD_BEGIN_FILE, response)
+
+end
+
+
+local function write_upload(payload)
+
+    if not upload then
+        return STATUS_ERROR
+    end
+
+    if #payload <= 4 then
+        return STATUS_INVALID_PAYLOAD
+    end
+
+    local offset = read_u32(payload, 1)
+    local size = #payload - 4
+
+    -- The GBA repeats a block when our reply got lost.
+    if offset < upload.written and offset + size == upload.written then
+        return STATUS_OK
+    end
+
+    if offset ~= upload.written or offset + size > upload.size then
+        return STATUS_INVALID_PAYLOAD
+    end
+
+    if not upload.file:write(string.char(table.unpack(payload, 5))) then
+        discard_upload()
+        return STATUS_ERROR
+    end
+
+    upload.written = upload.written + size
+    return STATUS_OK
+
+end
+
+
+local function end_upload()
+
+    -- A repeated END_FILE returns the first answer again.
+    if not upload then
+        return last_end_status
+    end
+
+    if upload.written ~= upload.size then
+        log("Backup stopped, partial file deleted")
+        discard_upload()
+        return last_end_status
+    end
+
+    local finished = upload
+    upload = nil
+
+    if finished.file:close() and os.rename(finished.temporary_path, finished.path) then
+        last_end_status = STATUS_OK
+        log("Saved " .. finished.path)
+    else
+        os.remove(finished.temporary_path)
+        warn("Cannot save " .. finished.path)
+    end
+
+    return last_end_status
+
+end
+
+
+--------------------------------------------------
 -- Handle packet received from GBA
 --------------------------------------------------
 
@@ -2804,6 +3028,15 @@ local function handle_packet(
 
         return
 
+    end
+
+    --------------------------------------------------
+    -- WRITE_FILE, before the logging that would slow it down
+    --------------------------------------------------
+
+    if command == CMD_WRITE_FILE then
+        send_status_response(sequence, command, write_upload(payload))
+        return
     end
 
     --------------------------------------------------
@@ -2896,6 +3129,20 @@ local function handle_packet(
 
         return
 
+    end
+
+    --------------------------------------------------
+    -- BEGIN_FILE and END_FILE
+    --------------------------------------------------
+
+    if command == CMD_BEGIN_FILE then
+        handle_begin_file(sequence, payload)
+        return
+    end
+
+    if command == CMD_END_FILE then
+        send_status_response(sequence, command, end_upload())
+        return
     end
 
     --------------------------------------------------

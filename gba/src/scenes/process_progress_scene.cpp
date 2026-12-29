@@ -1,5 +1,6 @@
 #include "bn_array.h"
 #include "bn_display.h"
+#include "bn_keypad.h"
 #include "bn_bg_tiles.h"
 #include "bn_bg_palette_ptr.h"
 #include "bn_regular_bg_ptr.h"
@@ -23,6 +24,15 @@ namespace openflash
 {
     namespace gba
     {
+        namespace
+        {
+            // Stopping a read is harmless. Stopping a write leaves a broken cartridge.
+            bool can_cancel(process_type type)
+            {
+                return type == process_type::DUMPING || type == process_type::BACKUP_SAVE;
+            }
+        }
+
         process_progress_scene::process_progress_scene() :
             _type(scene_type::PROCESS_PROGRESS),
             _background(),
@@ -32,8 +42,8 @@ namespace openflash
             _sprites(),
             _current_cart_infos(),
             _progress_index(3),
-            old_progress_index(_progress_index),
-            _pending_process_infos_request(request_status::IDLE)
+            _pending_process_infos_request(request_status::IDLE),
+            _confirming_cancel(false)
         {
             _sprites.emplace_back(bn::sprite_items::arrow.create_sprite(5, -10));
             _sprites.emplace_back(bn::sprite_items::info.create_sprite(-bn::display::width() / 2 + 30, 60));
@@ -61,6 +71,13 @@ namespace openflash
 
             process_type type = current_process_type.value();
 
+            if (!process_api.get_error().empty())
+            {
+                _pop_up.emplace(process_api.get_error(), true, false);
+                _pop_up->render();
+                return;
+            }
+
             if (current_process_infos.progress >= 100)
             {
                 if (!_pop_up)
@@ -84,12 +101,9 @@ namespace openflash
                 return;
             }
 
-            if (old_progress_index != current_process_infos.progress && current_process_infos.progress % 5 == 0
-                && current_process_infos.progress > 0)
-            {
-                old_progress_index = current_process_infos.progress;
+            // One bar tile per 5%. Small files can move several steps at once.
+            while (_progress_index < 3 + current_process_infos.progress / 5)
                 set_tile(_progress_index++, 13, 63);
-            }
 
             _text_sprites.clear();
 
@@ -97,7 +111,13 @@ namespace openflash
 
             bn::string<max_character_count> header_text;
 
-            if (type == process_type::DUMPING)
+            if (!process_api.get_file_path().empty())
+            {
+                header_text = "Path: \"";
+                header_text += process_api.get_file_path();
+                header_text += "\"";
+            }
+            else if (type == process_type::DUMPING)
             {
                 if (!_current_cart_infos.has_value())
                     BN_ERROR("Cart infos is nullopt");
@@ -147,7 +167,11 @@ namespace openflash
                                                _text_sprites);
             }
 
-            text_helpers::draw_centered_at(_text_generator, "DO NOT POWER OFF CONSOLE", 10, 60, _text_sprites);
+            text_helpers::draw_centered_at(_text_generator,
+                                           can_cancel(type) ? "KEEP POWER ON  B: CANCEL" : "DO NOT POWER OFF CONSOLE",
+                                           10,
+                                           60,
+                                           _text_sprites);
 
             text_helpers::draw_centered_at(_text_generator,
                                            bn::to_string<32>(current_process_infos.progress) + "%",
@@ -222,9 +246,9 @@ namespace openflash
         void process_progress_scene::enter()
         {
             _pop_up.reset();
+            _confirming_cancel = false;
             _current_cart_infos = flash_context::instance().get_current_cart_infos();
             _progress_index = 3;
-            old_progress_index = _progress_index;
             _pending_process_infos_request = request_status::IDLE;
 
             auto current_process_type = flash_context::instance().get_requested_process_type();
@@ -272,16 +296,10 @@ namespace openflash
 
             set_content_priority(1);
 
-#ifdef USEMOCK
             auto &process_api = api::process_info_api::instance();
             process_api.start_process(type);
             process_api.request_process_infos();
             _pending_process_infos_request = request_status::PENDING;
-#else
-            // Nothing writes to or dumps the cartridge yet. Closing this returns to the main menu.
-            _pop_up.emplace("Not implemented yet", true, false);
-            _pop_up->render();
-#endif
         }
 
         void process_progress_scene::exit()
@@ -296,7 +314,6 @@ namespace openflash
             _bg_map.reset();
             _current_cart_infos.reset();
             _progress_index = 3;
-            old_progress_index = _progress_index;
             _pending_process_infos_request = request_status::IDLE;
             api::process_info_api::instance().request_process_infos_reset();
         }
@@ -310,8 +327,26 @@ namespace openflash
                 if (_pop_up->is_open())
                     return;
 
+                const bool keep_going = _confirming_cancel
+                                        && _pop_up->get_confirmation_response() == confirmation_request_status::NEGATIVE;
+
                 _pop_up.reset();
-                scene_state_machine::instance().request_scene_state(scene_type::MAIN_MENU);
+                _confirming_cancel = false;
+
+                // Leaving this screen stops the process, see exit().
+                if (!keep_going)
+                    scene_state_machine::instance().request_scene_state(scene_type::MAIN_MENU);
+
+                return;
+            }
+
+            const auto type = flash_context::instance().get_requested_process_type();
+
+            if (type.has_value() && can_cancel(type.value()) && bn::keypad::b_pressed())
+            {
+                _confirming_cancel = true;
+                _pop_up.emplace("Stop backup?", true, true);
+                _pop_up->render();
                 return;
             }
 

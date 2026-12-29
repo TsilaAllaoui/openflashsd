@@ -32,8 +32,8 @@ namespace openflash
             bn::vector<bn::sprite_ptr, 4> _sprites;
             bn::optional<cart_infos> _current_cart_infos;
             int _progress_index;
-            int old_progress_index;
             request_status _pending_process_infos_request;
+            bool _confirming_cancel;
 
             void set_content_priority(int priority);
 

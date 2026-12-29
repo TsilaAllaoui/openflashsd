@@ -114,6 +114,13 @@ namespace openflash
 
             bn::string<max_file_path_character> cart_name_text = "Cart: ";
             cart_name_text += cart_infos_result->name;
+
+            if (cart_infos_result->rom_size > 0)
+            {
+                cart_name_text += " ";
+                cart_name_text += string_helpers::format_size(cart_infos_result->rom_size);
+            }
+
             text_helpers::draw_centered(_text_generator_8x16, cart_name_text, screen_top + 95, _text_sprites);
 
             text_helpers::draw_centered_at(_text_generator_8x16,
@@ -123,7 +130,7 @@ namespace openflash
                                            _text_sprites);
 
             text_helpers::draw_centered(_text_generator_8x8,
-                                        "A: Flash  B: Back  SELECT: Refresh Cart",
+                                        "A: Dump  B: Back  SELECT: Refresh Cart",
                                         65,
                                         _text_sprites);
 

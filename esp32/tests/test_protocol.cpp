@@ -730,6 +730,83 @@ bool test_rom_info()
            && malformed[0].payload == std::vector<uint8_t>{static_cast<uint8_t>(status::INVALID_PAYLOAD)};
 }
 
+bool test_backup_upload()
+{
+    std::cout << "[TEST] Backup upload" << std::endl;
+
+    mock_filesystem fs;
+    request_handler handler(fs);
+    std::string used_path;
+
+    auto send = [&](command cmd, const std::vector<uint8_t> &payload)
+    {
+        protocol request;
+        request.cmd = cmd;
+        request.payload = payload;
+        auto responses = handler.handle(request);
+
+        if (responses.size() != 1 || responses[0].cmd != cmd || responses[0].payload.empty())
+            return status::DEBUG;
+
+        size_t offset = 1;
+        if (cmd == command::BEGIN_FILE && responses[0].payload[0] == 0)
+            read_string(responses[0].payload, offset, used_path);
+
+        return static_cast<status>(responses[0].payload[0]);
+    };
+
+    auto begin = [&](uint32_t size)
+    {
+        std::vector<uint8_t> payload;
+        append_u32(payload, size);
+        append_string(payload, "/saves/GAME.sav");
+        return send(command::BEGIN_FILE, payload);
+    };
+
+    auto write = [&](uint32_t offset, const std::vector<uint8_t> &data)
+    {
+        std::vector<uint8_t> payload;
+        append_u32(payload, offset);
+        payload.insert(payload.end(), data.begin(), data.end());
+        return send(command::WRITE_FILE, payload);
+    };
+
+    const std::vector<uint8_t> expected = {1, 2, 3, 4, 5};
+
+    // Nothing started yet.
+    if (write(0, {1}) != status::ERROR || send(command::END_FILE, {}) != status::ERROR)
+        return false;
+
+    // Complete upload with every request sent twice, as after a lost reply.
+    if (begin(5) != status::OK || begin(5) != status::OK || used_path != "/saves/GAME.sav")
+        return false;
+    if (write(0, {1, 2, 3}) != status::OK || write(0, {1, 2, 3}) != status::OK)
+        return false;
+    if (write(4, {5}) != status::INVALID_PAYLOAD || write(3, {4, 5, 6}) != status::INVALID_PAYLOAD)
+        return false;
+    if (fs.exists("/saves/GAME.sav") || write(3, {4, 5}) != status::OK)
+        return false;
+    if (send(command::END_FILE, {}) != status::OK || send(command::END_FILE, {}) != status::OK)
+        return false;
+    if (fs.files.size() != 1 || fs.files["/saves/GAME.sav"] != expected)
+        return false;
+
+    // A second backup gets a new name, and cancelling it leaves only the first one.
+    if (begin(5) != status::OK || used_path != "/saves/GAME_2.sav" || write(0, {9}) != status::OK)
+        return false;
+    if (send(command::END_FILE, {}) != status::ERROR)
+        return false;
+    if (fs.files.size() != 1 || fs.files["/saves/GAME.sav"] != expected)
+        return false;
+
+    // Full card: the partial file is removed.
+    fs.free_space = 2;
+    if (begin(5) != status::OK || write(0, {1, 2, 3}) != status::ERROR)
+        return false;
+
+    return send(command::END_FILE, {}) == status::ERROR && fs.files.size() == 1;
+}
+
 int main()
 {
     std::cout << "========== OPENFLASH PROTOCOL TEST ==========" << std::endl;
@@ -737,7 +814,7 @@ int main()
     bool success = test_normal_packet() && test_garbage_before_packet() && test_corrupted_packet()
                    && test_incomplete_packet() && test_back_to_back_packets() && test_random_stream()
                    && test_nested_resynchronization() && test_ping_round_trip() && test_pings_round_trips_with_timeout()
-                   && test_non_consummed_file_list() && test_rom_info();
+                   && test_non_consummed_file_list() && test_rom_info() && test_backup_upload();
 
     std::cout << std::endl;
 

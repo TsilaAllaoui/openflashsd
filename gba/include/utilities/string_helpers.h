@@ -1,6 +1,7 @@
 #ifndef STRING_HELPERS_H
 #define STRING_HELPERS_H
 
+#include "bn_string.h"
 #include "bn_string_view.h"
 
 #include "rom_infos.h"
@@ -11,6 +12,17 @@ namespace openflash
     {
         namespace string_helpers
         {
+            inline bn::string<16> format_size(uint32_t size)
+            {
+                if (size < 1024)
+                    return bn::to_string<13>(size) + "B";
+
+                if (size < 1024 * 1024)
+                    return bn::to_string<13>(size / 1024) + "KiB";
+
+                return bn::to_string<13>(size / (1024 * 1024)) + "MiB";
+            }
+
             constexpr bn::string_view to_string(save_type savetype)
             {
                 switch (savetype)

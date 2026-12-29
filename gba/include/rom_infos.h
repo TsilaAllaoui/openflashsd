@@ -20,6 +20,7 @@ namespace openflash
             uint8_t complement_checksum;
             bool header_valid;
             save_type savetype;
+            uint32_t file_size = 0; // Only for files on the SD card
         };
     }
 }

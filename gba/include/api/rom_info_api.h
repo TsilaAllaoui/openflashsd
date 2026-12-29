@@ -21,6 +21,7 @@ namespace openflash
 
                 bn::optional<rom_infos> _current_rom_infos;
                 bn::string<max_file_path_character> _file_path;
+                uint32_t _file_size = 0;
                 uint8_t _request_sequence = 0;
                 int _frames_left = 0;
                 bool _loading = false;

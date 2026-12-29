@@ -10,9 +10,10 @@ GDB, multiboot, the ESP32-C3 firmware and SD card, and serial testing.
 
 The GBA can browse the ESP32's SD card, show the details of a selected ROM
 and send debug messages. The ESP32
-also handles PING and returns sample cart information. Use the GBA mock
-build to try the flash, dump, backup and restore screens. The cartridge
-operations still need hardware integration.
+also handles PING and returns sample cart information. The GBA can also dump
+the inserted cartridge and [back up its save](BUILDING.md#back-up-a-cartridge)
+to the SD card. Use the GBA mock build to try the flash and restore screens,
+which still need hardware integration.
 
 ## GBA screens
 

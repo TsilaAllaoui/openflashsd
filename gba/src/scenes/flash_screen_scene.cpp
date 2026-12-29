@@ -81,6 +81,15 @@ namespace openflash
                                                -dump_x_alignment,
                                                flash_scene_text_y_top + text_spacing_y * 3,
                                                _text_sprites);
+
+                label = "Size:";
+                text_helpers::draw_label_value(_text_generator_8x16,
+                                               label,
+                                               string_helpers::format_size(rom_infos->file_size),
+                                               dump_x_alignment,
+                                               -dump_x_alignment,
+                                               flash_scene_text_y_top + text_spacing_y * 4,
+                                               _text_sprites);
             }
 
             auto cart_infos = flash_context::instance().get_current_cart_infos();
@@ -93,7 +102,11 @@ namespace openflash
             text_helpers::draw_centered(_text_generator_8x16, cart_infos_text, 30, _text_sprites);
 
             text_helpers::draw_centered(_text_generator_8x8,
+#ifdef USEMOCK
                                         "A: Flash  B: Back  SELECT: Refresh Cart",
+#else
+                                        "B: Back  SELECT: Refresh Cart",
+#endif
                                         65,
                                         _text_sprites);
 
@@ -176,6 +189,8 @@ namespace openflash
                 return;
             }
 
+#ifdef USEMOCK
+            // Real flashing is not available yet, only its simulation.
             if (bn::keypad::a_pressed())
             {
                 set_content_priority(1);
@@ -183,6 +198,7 @@ namespace openflash
                 _pop_up->render();
                 return;
             }
+#endif
 
             if (bn::keypad::b_pressed())
             {
@@ -193,7 +209,7 @@ namespace openflash
             if (bn::keypad::select_pressed())
             {
                 _request_status = request_status::PENDING;
-                api::cart_api::instance().request_cart_infos();
+                api::cart_api::instance().request_cart_infos(false);
                 _popup.emplace("Getting cart infos...", false);
                 _popup->render();
                 return;
