@@ -1,8 +1,8 @@
 # Build, run and test OpenFlashSD
 
 Run these commands in **Bash from the repository root** on Linux or WSL. Use
-[tools/build_gba.sh](tools/build_gba.sh) for the GBA. The older `gba/build.sh`
-assumes a different working directory and skips Lua setup.
+[tools/build_gba.sh](tools/build_gba.sh) for the GBA. `gba/build.sh` expects another
+working directory and does not set up Lua.
 
 ## Command reference
 
@@ -14,8 +14,9 @@ assumes a different working directory and skips Lua setup.
 | Build both sides without flashing | `./tools/build_esp32.sh` |
 | Build both and upload without opening a monitor | `./tools/build_esp32.sh --upload` |
 | Build, flash the ESP32-C3 and monitor for a GBA | `./tools/run_hw.sh --port COM16` |
-| Open the USB monitor only | `./tools/monitor.sh COM16` |
+| Open the USB monitor and [terminal](MULTICART.md#terminal-commands) | `./tools/monitor.sh COM16` |
 | Run native tests | `./tools/build_esp32_tests.sh` |
+| Test the flash drivers on virtual cartridges | `bash ./tools/build_gba_tests.sh` |
 
 The hardware workflow embeds the GBA program in ESP32 flash. Once flashed,
 the ESP32 can boot the GBA without a PC. See [physical setup](#gba-and-esp32-together)
@@ -23,7 +24,7 @@ for the cable, SD card and power-on sequence.
 
 ## Quick start without hardware
 
-With the [GBA tools](#gba-setup) installed, run the original mGBA + Lua workflow.
+With the [GBA tools](#gba-setup) installed, run mGBA with the Lua server.
 
 ```bash
 git submodule update --init --recursive
@@ -43,13 +44,10 @@ No ESP32, physical SD card or separate Lua process is needed.
 | Build a RAM-bootable GBA image | [Multiboot](#build-for-multiboot) |
 | Read a physical SD card | [ESP32-C3 setup](#esp32-c3-and-sd-card) and [hardware checks](#test-the-hardware) |
 
-**Current scope.** Directory listing, ROM information and debug messages are
-wired through the GBA client. Selecting a `.gba` file reads its header from the
-SD card. The GBA reads the inserted cartridge's header itself, because the
-ESP32 has no connection to the cartridge slot. ROM dumps and save backups are
-sent over the link and stored on the SD card, see [Back up a cartridge](#back-up-a-cartridge).
-ROM flashing and save restore only have simulated UI flows. Save types of
-`.gba` files on the SD card show as `UNKNOWN`.
+**Current scope.** The GBA browses the SD card, shows ROM details, backs up cartridges and
+[flashes games](FLASHING.md). It reads and writes the cartridge itself, because the ESP32 has
+no connection to the cartridge slot. Save restore works on [multi-game cartridges](MULTICART.md)
+only and is simulated in the UI mocks. Save types of `.gba` files on the SD card show as `UNKNOWN`.
 
 ## GBA setup
 
@@ -98,7 +96,11 @@ packet works independently of that flag.
 After editing Tiled files, add `--maps` to your build command. This runs
 `python3 tools/tmx_to_cpp.py maps` inside `gba/` and rewrites tracked files in
 `gba/include/generated/` and `gba/src/generated/`. Normal builds already have
-the generated maps.
+the generated maps. All maps share the pictures and the palette of `gba/graphics/tiles.bmp`. The two
+pages of the main menu are `main_menu_bg.tmx` and `cart_tools_bg.tmx` in `gba/maps/`.
+
+The mock build always shows the [Cart Tools](MULTICART.md#cart-tools) page, with made-up games. The Lua
+build never does, because there OpenFlash itself is the cartridge.
 
 ## Test the Lua server
 
@@ -129,11 +131,11 @@ mgba-qt -2 --script gba/build/uart_runtime.lua gba/gba.gba
    The current GBA client only consumes listing replies. Use **Start** and
    directory navigation to verify communication in both directions.
 
-Backups are real files in `gba/virtual_sd/dump` and `gba/virtual_sd/saves`. The
+Backups are real files in `gba/virtual_sd/dump/roms` and `gba/virtual_sd/dump/saves`. The
 emulated cartridge is OpenFlash itself, so a dump can be compared with the ROM:
 
 ```bash
-cmp -n "$(stat -c%s gba/gba.gba)" gba/gba.gba "gba/virtual_sd/dump/ROM TITLE_SBTP.gba" && echo identical
+cmp -n "$(stat -c%s gba/gba.gba)" gba/gba.gba "gba/virtual_sd/dump/roms/ROM TITLE_SBTP.gba" && echo identical
 ```
 
 If **Loading files...** stays up, close mGBA and repeat the clean Lua build.
@@ -174,13 +176,15 @@ close the emulator before the next session.
 
 ## Run the native protocol tests
 
-Run `./tools/build_esp32_tests.sh` with CMake 3.20 or newer and a C++17
-compiler. Expect two passing CTest targets. The [host logging stub](esp32/tests/host/Arduino.h)
+Run `./tools/build_esp32_tests.sh` with CMake 3.20 or newer, a C++17 compiler and
+the [libgbasave submodule](#libgbasave). Expect three passing CTest targets. The [host logging stub](esp32/tests/host/Arduino.h)
 is confined to CMake. Firmware builds still use the real Arduino core.
 
-- `openflash_protocol` checks packet parsing, recovery, ping and file listing.
+- `openflash_protocol` checks packet parsing, recovery, ping, file listing,
+  backup uploads, file downloads and save patches.
 - `multiboot` simulates a GBA and checks the handshake, header, transfer
   offsets, minimum and maximum image sizes, checksum and failure handling.
+- `cart` checks backups, new games and restoring for [multi-game cartridges](MULTICART.md#tests).
 
 For detailed output run `ctest --test-dir esp32/build -V`.
 
@@ -226,8 +230,8 @@ Check continuity to the console end of your cable. A cable with only UART
 RX, TX and ground needs the SC wire added for boot. Compare the
 [pin definitions](esp32/openflash_esp32/src/constants.h) and
 [normal-mode wiring example](https://github.com/akkera102/gba_01_multiboot).
-After boot the GBA link uses **115200 baud, 8N1**. USB CDC
-(`Serial`) carries debug text at 115200. Binary requests go to `Serial1`.
+After boot the GBA link uses **115200 baud, 8N1**, except for [backup data](#back-up-a-cartridge). USB CDC
+(`Serial`) carries debug text and the [terminal commands](MULTICART.md#terminal-commands) at 115200. Binary requests go to `Serial1`.
 The link cable's signal named SD is separate from the SPI card reader.
 
 Start with a readable card containing a folder such as `/gba` and a small
@@ -242,11 +246,24 @@ The driver mounts at 8 MHz first and retries at 8 MHz if the configured speed
 fails. If you see `Failed to initialize SD card`, setup stops before processing
 requests. Check the card and SPI pins, then reset the board.
 
+### libgbasave
+
+The firmware uses [libgbasave](https://github.com/TsilaAllaoui/libgbasave) to
+[patch games](FLASHING.md#saves). It is a submodule in `esp32/lib/libgbasave`:
+
+```bash
+git submodule update --init --recursive
+```
+
+libgbasave is not an Arduino library. [prepare_libgbasave.py](tools/prepare_libgbasave.py)
+therefore copies the files for small devices to `esp32/build/libgbasave` in the layout that the
+Arduino CLI expects. The build scripts run it automatically.
+
 ### Compile and upload from WSL
 
-The original setup uses a **Windows** Arduino CLI executable from Bash. Set
+The scripts can use a **Windows** Arduino CLI executable from Bash. Set
 `ARDUINO_CLI` to its absolute WSL path if it isn't already exported. Keep the
-quotes around it. This build worked with Arduino CLI 1.5.1 and
+quotes around it. Tested versions are Arduino CLI 1.5.1 and
 `esp32:esp32@3.3.11`. Use the same CLI to install the Espressif board package
 and to build. A Linux CLI pointed at Windows Arduino15 tools can fail with
 `esptool: No such file or directory`.
@@ -318,7 +335,6 @@ adapter's port. At the sender prompt, try these one at a time.
 | Input | Expected result |
 | --- | --- |
 | `/ping` | `PING RESPONSE` with status `OK` |
-| `/cart` | Fixed test metadata with game code `BPEE` |
 | `/ls` | Root entries, packet count and timings |
 | `/ls /gba` | Contents of that folder, or `NOT_FOUND` if absent |
 | `/clear` | Clear the serial receive buffer |
@@ -354,30 +370,66 @@ adapter's port. At the sender prompt, try these one at a time.
 | Repeated waiting, especially `FFFF` or `0000` | Check SC on GPIO 7, SO on GPIO 5, SI on GPIO 6, shared ground and the BIOS boot screen. |
 | Header, offset or CRC error | Note the exchange number and reply. The ESP32 retries. Restart the GBA with Start + Select if the BIOS has left receive mode. |
 | Start logs, browser waits | Check SD listing logs and the GPIO 6 → GBA SI connection. |
+| `Can't read folder` | The GBA asked three times without a complete answer. Check the same logs and the cable. |
+| `Some files not shown` | The folder has more than 100 entries, a path is longer than 128 bytes, or part of the list was lost three times. Compare with `Files count:` in the ESP32 log. |
 
 ### Back up a cartridge
 
-Update the ESP32 with `./tools/run_hw.sh` first. Then choose the dump screen or
-**Save process > Backup** in the menu. The first look at a cartridge can take
+Choose the dump screen or **Save process > Backup** in the menu. The first look at a cartridge can take
 several seconds, because the GBA searches the whole ROM for its save type.
 
-- Files go to `/dump/NAME_CODE.gba` and `/saves/NAME_CODE.sav`. Existing files
-  are kept and the new one gets `_2`, `_3` and so on.
-- The link carries about 11 KB/s at most. A 16 MiB ROM needs at least 25 minutes
-  and a 32 MiB ROM at least 50. A 128 KiB save needs at least 12 seconds.
+- ROMs go to `/dump/roms/NAME_CODE.gba` and saves to `/dump/saves/NAME_CODE.sav`.
+  The folders are created when needed. Existing files are kept and the new one gets
+  `_2`, `_3` and so on.
+- The ESP32 log shows `Backup saved:` with the path. If the backup made just before
+  has disappeared from the card, it also shows `WARNING, the previous backup is gone:`.
+- Data goes over the fast link: the GBA's synchronous 32-bit mode, clocked by the
+  ESP32 on SC. The progress screen shows the real speed, see [Speed](#speed).
+- Each 16 KiB block has a CRC32 and is sent again when damaged. After three damaged
+  blocks in a row, or when about one in five is damaged, the clock drops from 2 MHz to
+  1.5 MHz, 1 MHz, 500 kHz and 250 kHz, then the UART takes over at about 10 KB/s. The ESP32 log shows `Fast link: damaged block`.
+  A shorter cable helps when that happens often.
 - **B** stops a backup. The ESP32 then deletes the unfinished `.part` file.
 - Dump a ROM twice and compare the two files before relying on it.
 
 | Limit | Result |
 | --- | --- |
+| [Multi-game cartridge](MULTICART.md) | Only the game that was played last, or its save. **L**, **Backup Cart**, **Full cart** copies everything |
 | 128 KiB flash game patched to use SRAM | **Patched save, no backup** |
 | EEPROM game patched to use SRAM | The ROM still names EEPROM, so the backup can be wrong |
-| Reproduction cartridge with a chip larger than its game | The dump can have the size of the chip |
+| Game that [saves in the flash chip](FLASHING.md#saves) | The save backup reads the RAM, not the save areas in the chip. A dump of the ROM contains them, but not as a `.sav` file |
+| Flashable cartridge with a chip larger than its game | The dump has the size of the chip, for example 16 MiB for a 4 MiB game, because old data after the game cannot be told apart from it |
+
+### Speed
+
+The GBA's link port supports 2 MHz at most, which is 250 KB/s without any pause. That
+limit cannot be raised from the ESP32. What one 16 KiB block of a dump costs, by
+calculation:
+
+| Part | Time |
+| --- | --- |
+| Data at 2 MHz, with 3 us between words for the GBA | About 90 ms |
+| Changing between UART and fast link | 2 ms |
+| Request and reply over the UART | 3 ms |
+| Writing to the SD card | Depends on the card and its clock |
+
+**Measured on hardware:** about 115 KiB/s, with peaks of 121 KiB/s.
+
+What matters for the speed:
+
+- **`max_payload_size`** has no effect on this speed. It limits UART packets only, and file
+  blocks do not use them.
+- **SD clock:** without `/openflash.cfg` the card runs at 8 MHz. Try
+  `max_sd_frequency=20000000`, see [the example](esp32/openflash.cfg.example).
+- **Cable:** keep it short. `damaged block` lines in the log mean it is too long for the
+  current clock.
 
 ## Verification
 
-The multiboot and UART-only sketches compiled with the Windows CLI from WSL.
-The ESP32 firmware binary contained the aligned GBA image. Both native test
-suites passed. The virtual launcher opened the simulated directory in mGBA.
-Upload and monitor arguments were tested with a substitute CLI. Physical
-upload, link timing, UART handoff and SD browsing still need a hardware check.
+| Part | Real hardware | Computer |
+| --- | --- | --- |
+| Multiboot, SD browsing, backups | Works | Native tests, mGBA for browsing and backups |
+| Flashing an M36L0T7050 cartridge | Works | [Virtual cartridge](FLASHING.md#tests) |
+| Save patches | Not tested yet | Native tests and virtual cartridge |
+| Multi-game S29GL01GS cartridges | Adding a game and restoring the game list work. The Cart Tools screens open. Erasing a game is not confirmed yet | [Virtual cartridge](MULTICART.md#tests) with the content of a real one |
+| Save restore on other cartridges | Not available | Mock screens only |

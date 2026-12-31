@@ -47,6 +47,7 @@
                 "${workspaceFolder}/esp32/openflash_esp32/src",
                 "${workspaceFolder}/esp32/openflash_esp32/src/**",
                 "${workspaceFolder}/esp32/sender/include",
+                "${workspaceFolder}/esp32/lib/libgbasave/include",
                 "${workspaceFolder}/protocol",
                 "/mnt/c/Users/Allaoui/AppData/Local/Arduino15/packages/esp32/hardware/esp32/3.3.11/cores/esp32",
                 "/mnt/c/Users/Allaoui/AppData/Local/Arduino15/packages/esp32/hardware/esp32/3.3.11/variants/esp32c3",

@@ -43,7 +43,9 @@ fi
 
 sketch="$ROOT/esp32/openflash_esp32"
 library="$ROOT/protocol"
+gbasave="$ROOT/esp32/build/libgbasave"
 output="$ROOT/esp32/build/uart"
+python3 "$ROOT/tools/prepare_libgbasave.py"
 if (( multiboot )); then
     "$ROOT/tools/build_gba.sh" --multiboot "${gba_args[@]}"
     python3 "$ROOT/tools/prepare_multiboot.py"
@@ -56,12 +58,13 @@ if [[ "$CLI" == *.exe ]]; then
     CLI="$(command -v "$CLI")"
     sketch="$(wslpath -w "$sketch")"
     library="$(wslpath -w "$library")"
+    gbasave="$(wslpath -w "$gbasave")"
     output="$(wslpath -w "$output")"
     cd /mnt/c
 fi
 
 args=(compile --fqbn esp32:esp32:esp32c3 --board-options CDCOnBoot=cdc
-      --library "$library" --jobs "$JOBS" --output-dir "$output")
+      --library "$library" --library "$gbasave" --jobs "$JOBS" --output-dir "$output")
 if (( upload )); then
     echo "Upload port: $PORT"
     args+=(--upload --port "$PORT")

@@ -25,8 +25,20 @@ namespace openflash
                 bn::optional<file_type> _file_filter;
                 bool _loading;
                 bool _response_ready;
+                bool _files_missing;
 #ifdef USEMOCK
                 int _mock_frames;
+#else
+                bn::string<max_file_path_character> _path;
+                int _received_count;
+                int _frames_left;
+                int _attempts_left;
+                uint8_t _request_sequence;
+
+                void send_request();
+                void retry();
+                void finish();
+                bool add_files();
 #endif
 
             public:
@@ -34,6 +46,9 @@ namespace openflash
                 void request_files(bn::optional<file_type> file_filter, const bn::string_view &payload);
                 void update();
                 bool response_available() const;
+
+                // True when the folder has more files than get_files_response() returns.
+                bool files_missing() const;
                 const bn::vector<file_entry, max_file_count> &get_files_response() const;
             };
         }

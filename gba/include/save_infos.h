@@ -4,7 +4,6 @@
 #include "constants.h"
 #include "bn_string.h"
 #include "file_entry.h"
-#include "process_infos.h"
 
 namespace openflash
 {
@@ -28,7 +27,6 @@ namespace openflash
         {
             file_entry file;
             save_type type;
-            process_status status;
         };
     }
 }

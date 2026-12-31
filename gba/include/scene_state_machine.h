@@ -4,6 +4,8 @@
 #include "file_browser.h"
 #include "scenes/i_scene.h"
 #include "scenes/main_menu_scene.h"
+#include "scenes/cart_games_scene.h"
+#include "scenes/cart_choice_scene.h"
 #include "scenes/file_browser_scene.h"
 #include "scenes/flash_screen_scene.h"
 #include "scenes/dump_rom_info_scene.h"
@@ -27,6 +29,9 @@ namespace openflash
             process_progress_scene _process_progress_scene;
             process_save_info_scene _process_save_info_scene;
             save_process_selection_scene _save_process_selection_scene;
+            cart_games_scene _cart_games_scene;
+            cart_backup_scene _cart_backup_scene;
+            cart_restore_scene _cart_restore_scene;
 
             bn::optional<scene_type> _requested_scene;
 

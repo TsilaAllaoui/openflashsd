@@ -26,6 +26,10 @@ namespace openflash
             virtual bool close_file() = 0;
             virtual bool rename_file(const std::string &from, const std::string &to) = 0;
             virtual void remove_file(const std::string &path) = 0;
+
+            // Only one file is open for reading at a time.
+            virtual bool open_file(const std::string &path, uint32_t &size) = 0;
+            virtual bool read_file(uint32_t offset, uint8_t *data, size_t size) = 0;
         };
     }
 }

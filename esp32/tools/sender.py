@@ -10,12 +10,10 @@ MAGIC = b"OF"
 PROTOCOL_VERSION = 1
 
 COMMAND_PING = 0x01
-COMMAND_GET_CART_INFO = 0x02
 COMMAND_LIST_FILES = 0x03
 
 COMMAND_NAMES = {
     COMMAND_PING: "PING",
-    COMMAND_GET_CART_INFO: "GET_CART_INFO",
     COMMAND_LIST_FILES: "LIST_FILES",
 }
 
@@ -36,19 +34,6 @@ FILE_TYPES = {
     1: "DIR ",
     2: "GBA ",
     3: "SAVE",
-}
-
-SAVE_TYPES = {
-    0: "NONE",
-    1: "EEPROM_512B",
-    2: "EEPROM_8K",
-    3: "SRAM_32K",
-    4: "FLASH_64K",
-    5: "FLASH_128K",
-    6: "FRAM_32K",
-    7: "FRAM_64K",
-    8: "FRAM_128K",
-    9: "UNKNOWN",
 }
 
 
@@ -204,44 +189,6 @@ def decode_ping(payload: bytes):
         print(f"Extra  : {payload[offset:].hex(' ').upper()}")
 
 
-def decode_cart_infos(payload: bytes):
-    offset = 0
-
-    try:
-        status, offset = read_u8(payload, offset)
-
-        if status != STATUS_OK:
-            print()
-            print("CART INFORMATION")
-            print("----------------")
-            print(f"Status : {status_name(status)}")
-            return
-
-        file_path, offset = read_string(payload, offset)
-        name, offset = read_string(payload, offset)
-        game_code, offset = read_string(payload, offset)
-        maker_code, offset = read_string(payload, offset)
-        header_valid, offset = read_u8(payload, offset)
-        save_type_value, offset = read_u8(payload, offset)
-    except ValueError as error:
-        print()
-        print(f"Invalid CART_INFO payload: {error}")
-        return
-
-    print()
-    print("CART INFORMATION")
-    print("----------------")
-    print("Status       : OK")
-    print(f"File path    : {file_path}")
-    print(f"Name         : {name}")
-    print(f"Game code    : {game_code}")
-    print(f"Maker code   : {maker_code}")
-    print(f"Header valid : {'Yes' if header_valid else 'No'}")
-    print(f"Save type    : {SAVE_TYPES.get(save_type_value, f'UNKNOWN ({save_type_value})')}")
-
-    if offset != len(payload):
-        print(f"Extra bytes  : {payload[offset:].hex(' ').upper()}")
-
 
 def decode_file_listing(payload: bytes):
     if not payload:
@@ -315,8 +262,6 @@ def display_packet(data: bytes, verbose: bool = False):
 
     if packet["command"] == COMMAND_PING:
         decode_ping(packet["payload"])
-    elif packet["command"] == COMMAND_GET_CART_INFO:
-        decode_cart_infos(packet["payload"])
     elif packet["command"] != COMMAND_LIST_FILES and verbose:
         print(f"Payload  : {packet['payload'].hex(' ').upper()}")
 
@@ -743,7 +688,6 @@ def main():
     print()
     print("Commands:")
     print("  /ping                 Send PING")
-    print("  /cart                 Send GET_CART_INFO")
     print("  /ls                   List root directory")
     print("  /ls /GAMES            List /GAMES")
     print("  /ls /SAVES            List /SAVES")
@@ -779,10 +723,6 @@ def main():
 
             if value == "/ping":
                 send_packet(ser, sequence.next(), COMMAND_PING, request_metrics=request_metrics, verbose=args.verbose)
-                continue
-
-            if value == "/cart":
-                send_packet(ser, sequence.next(), COMMAND_GET_CART_INFO, request_metrics=request_metrics, verbose=args.verbose)
                 continue
 
             if value == "/ls":

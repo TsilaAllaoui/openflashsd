@@ -14,6 +14,7 @@ namespace openflash
         private:
             bool _ready;
             std::string _output_path;
+            std::string _input_path;
 
         public:
             mock_filesystem();
@@ -26,8 +27,10 @@ namespace openflash
             virtual bool close_file();
             virtual bool rename_file(const std::string &from, const std::string &to);
             virtual void remove_file(const std::string &path);
+            virtual bool open_file(const std::string &path, uint32_t &size);
+            virtual bool read_file(uint32_t offset, uint8_t *data, size_t size);
 
-            // Files written by the tests, and the space left before writes fail.
+            // Files used by the tests, and the space left before writes fail.
             std::map<std::string, std::vector<uint8_t>> files;
             size_t free_space = 1024 * 1024;
         };

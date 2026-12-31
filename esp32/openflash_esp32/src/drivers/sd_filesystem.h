@@ -15,6 +15,7 @@ namespace openflash
             fs::File _output;
             std::string _output_path;
             size_t _output_size = 0;
+            fs::File _input;
             file_type get_file_type(const std::string &path, bool is_directory);
 
         public:
@@ -28,6 +29,8 @@ namespace openflash
             bool close_file();
             bool rename_file(const std::string &from, const std::string &to);
             void remove_file(const std::string &path);
+            bool open_file(const std::string &path, uint32_t &size);
+            bool read_file(uint32_t offset, uint8_t *data, size_t size);
         };
     }
 }

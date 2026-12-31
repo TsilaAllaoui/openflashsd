@@ -63,5 +63,15 @@ namespace openflash
         {
             return _current_process_type;
         }
+
+        void flash_context::set_cart_choice(const bn::optional<cart_choice> &choice)
+        {
+            _cart_choice = choice;
+        }
+
+        const bn::optional<cart_choice> &flash_context::get_cart_choice() const
+        {
+            return _cart_choice;
+        }
     }
 }

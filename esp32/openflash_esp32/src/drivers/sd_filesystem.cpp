@@ -32,6 +32,9 @@ namespace openflash
             if (path.size() >= 4 && path.compare(path.size() - 4, 4, ".sav") == 0)
                 return file_type::SAVE_FILE;
 
+            if (path.size() >= 4 && path.compare(path.size() - 4, 4, ".ofc") == 0)
+                return file_type::CART_BACKUP_FILE;
+
             return file_type::NORMAL_FILE;
         }
 
@@ -229,6 +232,25 @@ namespace openflash
         void sd_filesystem::remove_file(const std::string &path)
         {
             SD.remove(path.c_str());
+        }
+
+        bool sd_filesystem::open_file(const std::string &path, uint32_t &size)
+        {
+            _input = SD.open(path.c_str(), FILE_READ);
+
+            if (!_input || _input.isDirectory())
+                return false;
+
+            size = static_cast<uint32_t>(_input.size());
+            return true;
+        }
+
+        bool sd_filesystem::read_file(uint32_t offset, uint8_t *data, size_t size)
+        {
+            if (!_input || (_input.position() != offset && !_input.seek(offset)))
+                return false;
+
+            return _input.read(data, size) == size;
         }
     }
 }

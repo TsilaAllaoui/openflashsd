@@ -34,6 +34,7 @@ namespace openflash
             int _progress_index;
             request_status _pending_process_infos_request;
             bool _confirming_cancel;
+            bool _asking;
 
             void set_content_priority(int priority);
 

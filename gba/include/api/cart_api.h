@@ -25,6 +25,8 @@ namespace openflash
             uint32_t _scan_offset = 0;
             uint16_t _known_header_crc = 0;
             bool _identify = false;
+
+            bool read_multi_cart();
 #endif
 
             cart_api();
@@ -37,6 +39,8 @@ namespace openflash
             void update();
             bool response_available() const;
             const cart_infos &get_cart_infos_response() const;
+            // Call when the content of the cartridge changes.
+            void forget_cart();
             };
         }
     }

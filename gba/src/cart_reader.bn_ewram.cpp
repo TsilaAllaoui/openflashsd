@@ -160,6 +160,11 @@ namespace openflash
                 }
             }
 
+            const uint8_t *rom_data(uint32_t offset)
+            {
+                return reinterpret_cast<const uint8_t *>(0x08000000 + offset);
+            }
+
             uint32_t find_rom_size()
             {
                 for (uint32_t size = smallest_rom_size; size < max_rom_size; size *= 2)

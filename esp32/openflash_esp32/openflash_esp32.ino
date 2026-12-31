@@ -1,20 +1,27 @@
 #include <Arduino.h>
 
 #include "common.h"
+#include <libgbasave.h> // Lets Arduino find the library
 #include "src/constants.h"
 #include "src/drivers/gba_link.h"
 #if __has_include("boot_image.h")
 #include "boot_image.h"
 #endif
 #include "src/request_handler.h"
+#include "src/terminal.h"
 #include "src/packet_stream_parser.h"
 #include "src/drivers/sd_filesystem.h"
 
 using namespace openflash::esp32;
 
+// libgbasave needs more than the usual 8 KiB.
+SET_LOOP_TASK_STACK_SIZE(24 * 1024);
+
 packet_stream_parser parser;
 sd_filesystem filesystem;
-request_handler handler(filesystem);
+gba_fast_link fast_link;
+request_handler handler(filesystem, &fast_link);
+terminal console(handler.get_cart_manager());
 
 void printProtocol(const protocol &p)
 {
@@ -86,11 +93,17 @@ void setup()
     boot_gba(boot_image, sizeof(boot_image));
 #endif
     Serial1.begin(115200, SERIAL_8N1, PIN_SO, PIN_SI);
+    pinMode(PIN_SC, INPUT_PULLUP); // Idle level of the fast link clock
     Serial.println("OpenFlash UART ready at 115200");
+    Serial.println("Type help for the cartridge commands");
+    handler.get_cart_manager().warn_if_open();
 }
 
 void loop()
 {
+    while (Serial.available() > 0)
+        console.feed(static_cast<char>(Serial.read()));
+
     while (Serial1.available() > 0)
     {
         uint8_t byte = static_cast<uint8_t>(Serial1.read());
@@ -100,8 +113,14 @@ void loop()
         if (!request)
             continue;
 
-        // Printing every backup block would slow the transfer down several times.
-        const bool verbose = request->cmd != openflash::command::WRITE_FILE;
+        // Printing every file block would slow the transfer down several times.
+        const bool verbose = request->cmd != openflash::command::WRITE_FILE
+                             && request->cmd != openflash::command::WRITE_FAST
+                             && request->cmd != openflash::command::READ_FILE
+                             && request->cmd != openflash::command::READ_FAST
+                             && request->cmd != openflash::command::PATCH_SAVE
+                             && request->cmd != openflash::command::GET_JOB
+                             && request->cmd != openflash::command::PLAN_CART;
 
         if (verbose)
         {

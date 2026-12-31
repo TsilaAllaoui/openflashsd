@@ -6,6 +6,7 @@
 
 #include "main_menu_bg.h"
 #include "flash_context.h"
+#include "process_texts.h"
 #include "scene_state_machine.h"
 
 namespace openflash
@@ -39,22 +40,22 @@ namespace openflash
                 _current_scene = &_dump_rom_info_scene;
             else if (type == scene_type::PROCESS_PROGRESS)
             {
-                auto requested_process_type = flash_context::instance().get_requested_process_type();
-                // auto origin_scene_type = _current_scene->get_scene_type();
+                const auto process = flash_context::instance().get_requested_process_type();
                 _current_scene = &_process_progress_scene;
-                if (requested_process_type == process_type::DUMPING)
-                    _current_scene->set_title("Dump Cartridge");
-                else if (requested_process_type == process_type::FLASHING)
-                    _current_scene->set_title("Flashing Cartridge");
-                else if (requested_process_type == process_type::BACKUP_SAVE)
-                    _current_scene->set_title("Backup Save");
-                else if (requested_process_type == process_type::RESTORE_SAVE)
-                    _current_scene->set_title("Restore Save");
+
+                if (process.has_value())
+                    _current_scene->set_title(process_texts::get_title(process.value()));
             }
             else if (type == scene_type::SAVE_PROCESS_SCREEN)
                 _current_scene = &_process_save_info_scene;
             else if (type == scene_type::SAVE_PROCESS_SELECTION_SCREEN)
                 _current_scene = &_save_process_selection_scene;
+            else if (type == scene_type::CART_GAMES)
+                _current_scene = &_cart_games_scene;
+            else if (type == scene_type::CART_BACKUP)
+                _current_scene = &_cart_backup_scene;
+            else if (type == scene_type::CART_RESTORE)
+                _current_scene = &_cart_restore_scene;
             // Add more scenes here, not exception handling for now
 
             _requested_scene.reset();

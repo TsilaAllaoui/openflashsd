@@ -33,6 +33,7 @@ namespace openflash
             _history(),
             _current_path("/"),
             _restore_history(true),
+            _warn_missing_files(false),
             _file_filter(file_filter),
             _pending_rom_infos_request(false),
             _pending_cart_infos_request(false),
@@ -126,6 +127,7 @@ namespace openflash
                 filesystem.get_files_response();
 
             _loading_files = false;
+            _warn_missing_files = filesystem.files_missing();
             _cursor_sprite.set_visible(!files.empty());
             _browser_state.need_update = true;
 
@@ -171,7 +173,7 @@ namespace openflash
                 if (!_message_popup)
                 {
                     _message_popup.emplace(
-                        "Empty folder!",
+                        filesystem.files_missing() ? "Can't read folder" : "Empty folder!",
                         true,
                         false,
                         &_cursor_sprite);
@@ -305,7 +307,7 @@ namespace openflash
                             icon_x,
                             icon_y));
                 }
-                else if (file.is_file())
+                else if (file.is_file() || file.is_cart_backup())
                 {
                     _icons.push_back(
                         bn::sprite_items::file.create_sprite(
@@ -357,6 +359,14 @@ namespace openflash
             }
 
             update_cursor_position();
+
+            // Once per folder, not again on every page.
+            if (_warn_missing_files)
+            {
+                _warn_missing_files = false;
+                _message_popup.emplace("Some files not shown", true, false, &_cursor_sprite);
+                _message_popup->render();
+            }
 
             return false;
         }
@@ -678,6 +688,16 @@ namespace openflash
                     api::rom_info_api::instance().request_rom_infos(
                         file);
 
+                    return;
+                }
+
+                // The process was chosen before the file.
+                if (file.is_cart_backup())
+                {
+                    cart_choice choice;
+                    choice.backup_path = file.path;
+                    flash_context::instance().set_cart_choice(choice);
+                    scene_state_machine::instance().request_scene_state(scene_type::PROCESS_PROGRESS);
                     return;
                 }
 

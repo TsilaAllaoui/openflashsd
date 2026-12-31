@@ -72,9 +72,6 @@ local PROTOCOL_VERSION =
 local CMD_PING =
     0x01
 
-local CMD_GET_CART_INFO =
-    0x02
-
 local CMD_LIST_FILES =
     0x03
 
@@ -3143,28 +3140,6 @@ local function handle_packet(
     if command == CMD_END_FILE then
         send_status_response(sequence, command, end_upload())
         return
-    end
-
-    --------------------------------------------------
-    -- GET_CART_INFO
-    --------------------------------------------------
-
-    if
-        command == CMD_GET_CART_INFO
-    then
-
-        warn(
-            "GET_CART_INFO mock is not implemented yet"
-        )
-
-        send_status_response(
-            sequence,
-            CMD_GET_CART_INFO,
-            STATUS_INVALID_COMMAND
-        )
-
-        return
-
     end
 
     --------------------------------------------------

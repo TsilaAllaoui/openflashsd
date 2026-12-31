@@ -11,6 +11,7 @@ PROTOCOL="$ROOT/protocol"
 ARDUINO_CLI="${ARDUINO_CLI:-arduino-cli}"
 
 mkdir -p "$BUILD"
+python3 "$ROOT/tools/prepare_libgbasave.py"
 
 echo "Generating ESP32 IntelliSense compilation database..."
 echo
@@ -19,6 +20,7 @@ echo
     --fqbn esp32:esp32:esp32c3 \
     --board-options CDCOnBoot=cdc \
     --library "$PROTOCOL" \
+    --library "$ROOT/esp32/build/libgbasave" \
     --build-path "$BUILD" \
     --only-compilation-database \
     "$SKETCH"

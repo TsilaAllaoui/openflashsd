@@ -45,8 +45,10 @@ namespace openflash
             bg_map_ptr.reload_cells_ref();
             bn::bg_tiles::set_allow_offset(true);
 
-            _file_browser.emplace(flash_context::instance().get_current_file_filter());
-            _file_browser->request_files("/");
+            const auto filter = flash_context::instance().get_current_file_filter();
+            const bool cart_backups = filter.has_value() && filter.value() == file_type::CART_BACKUP_FILE;
+            _file_browser.emplace(filter);
+            _file_browser->request_files(cart_backups ? cart_layout::backup_folder : "/");
 
             set_content_priority(1);
             _loading_popup.emplace("Loading files...", false, false);

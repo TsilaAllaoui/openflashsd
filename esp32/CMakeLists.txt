@@ -8,6 +8,29 @@ set(CMAKE_CXX_EXTENSIONS OFF)
 
 set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
 
+# Save patches. The same list of sources is in tools/prepare_libgbasave.py.
+
+set(LIBGBASAVE "${CMAKE_CURRENT_SOURCE_DIR}/lib/libgbasave")
+
+if(NOT EXISTS "${LIBGBASAVE}/include/gbasave/streaming.h")
+    message(FATAL_ERROR "${LIBGBASAVE} is empty. Run: git submodule update --init --recursive")
+endif()
+
+add_library(gbasave_streaming STATIC
+    ${LIBGBASAVE}/src/flash_semantic.cpp
+    ${LIBGBASAVE}/src/streaming/analyzer.cpp
+    ${LIBGBASAVE}/src/streaming/compat_database.cpp
+    ${LIBGBASAVE}/src/streaming/exact_plan.cpp
+    ${LIBGBASAVE}/src/streaming/nor_layout.cpp
+    ${LIBGBASAVE}/src/streaming/nor_patch.cpp
+    ${LIBGBASAVE}/src/streaming/nor_prepare.cpp
+    ${LIBGBASAVE}/src/streaming/save_memory.cpp
+    ${LIBGBASAVE}/src/streaming/save_plan.cpp
+)
+
+target_include_directories(gbasave_streaming SYSTEM PUBLIC ${LIBGBASAVE}/include)
+target_include_directories(gbasave_streaming PRIVATE ${LIBGBASAVE}/generated)
+
 # OpenFlash core
 
 add_library(openflash_core STATIC
@@ -15,8 +38,15 @@ add_library(openflash_core STATIC
     openflash_esp32/src/protocol.cpp
     openflash_esp32/src/packet_stream_parser.cpp
     openflash_esp32/src/request_handler.cpp
+    openflash_esp32/src/save_patcher.cpp
     openflash_esp32/src/utilities.cpp
+    openflash_esp32/src/cart_backup.cpp
+    openflash_esp32/src/cart_list.cpp
+    openflash_esp32/src/cart_manager.cpp
+    openflash_esp32/src/game_fixes.cpp
+    openflash_esp32/src/terminal.cpp
     openflash_esp32/src/config/config.cpp
+    openflash_esp32/../../protocol/cart_layout.cpp
     openflash_esp32/../../protocol/crc16.cpp
     openflash_esp32/../../protocol/packet_encoder.cpp
 )
@@ -27,6 +57,7 @@ target_include_directories(openflash_core PUBLIC
 )
 
 target_include_directories(openflash_core PRIVATE tests/host)
+target_link_libraries(openflash_core PUBLIC gbasave_streaming)
 
 # Request sender
 
@@ -101,3 +132,8 @@ add_test(
 add_executable(test_multiboot tests/test_multiboot.cpp)
 target_link_libraries(test_multiboot PRIVATE openflash_core)
 add_test(NAME multiboot COMMAND test_multiboot)
+
+add_executable(test_cart tests/test_cart.cpp)
+target_include_directories(test_cart PRIVATE ../protocol/tests tests/host)
+target_link_libraries(test_cart PRIVATE openflash_core openflash_sender)
+add_test(NAME cart COMMAND test_cart)

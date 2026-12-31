@@ -36,24 +36,16 @@ namespace openflash
         constexpr int dump_x_alignment = -bn::display::width() / 2 + 20;
 
         constexpr int flash_scene_max_text_sprite_count = 100;
-        constexpr int flash_scene_text_y_spacing = 14;
         constexpr int flash_scene_text_y_top = -bn::display::height() / 2 + 30;
-        constexpr int flash_x_alignment = -bn::display::width() / 2 + 20;
 
         constexpr int process_progress_scene_max_text_sprite_count = 100;
-        constexpr int process_progress_scene_text_y_spacing = 14;
-        constexpr int process_progress_scene_text_y_top = -bn::display::height() / 2 + 30;
-        constexpr int process_progress_x_alignment = -bn::display::width() / 2 + 20;
 
         constexpr int process_save_scene_max_text_sprite_count = 100;
         constexpr int process_save_scene_text_y_spacing = 14;
         constexpr int process_save_scene_text_y_top = -bn::display::height() / 2 + 30;
         constexpr int process_save_x_alignment = -bn::display::width() / 2 + 20;
 
-        constexpr int save_process_selection_scene_max_text_sprite_count = 100;
-        constexpr int save_process_selection_scene_text_y_spacing = 14;
-        constexpr int save_process_selection_scene_text_y_top = -bn::display::height() / 2 + 30;
-        constexpr int save_process_selection_x_alignment = -bn::display::width() / 2 + 20;
+        constexpr int choice_scene_max_text_sprite_count = 100;
 
         constexpr int selector_width = 48;
         constexpr int title_offset_y = 12;

@@ -1,5 +1,7 @@
 #include "mock_filesystem.h"
 
+#include <algorithm>
+
 namespace openflash
 {
     namespace esp32
@@ -210,6 +212,27 @@ namespace openflash
         void mock_filesystem::remove_file(const std::string &path)
         {
             files.erase(path);
+        }
+
+        bool mock_filesystem::open_file(const std::string &path, uint32_t &size)
+        {
+            if (!exists(path))
+                return false;
+
+            _input_path = path;
+            size = static_cast<uint32_t>(files[path].size());
+            return true;
+        }
+
+        bool mock_filesystem::read_file(uint32_t offset, uint8_t *data, size_t size)
+        {
+            const auto &file = files[_input_path];
+
+            if (offset + size > file.size())
+                return false;
+
+            std::copy_n(file.begin() + offset, size, data);
+            return true;
         }
     }
 }

@@ -13,6 +13,7 @@ namespace openflash
             namespace
             {
                 BN_DATA_EWRAM bn::vector<file_entry, max_file_count> files;
+                BN_DATA_EWRAM_BSS cart_layout::config cart_list;
             }
 
             const bn::vector<file_entry, max_file_count> &mock_file_entries()
@@ -22,6 +23,8 @@ namespace openflash
                     return files;
 
                 files.push_back(file_entry("/GAMES", file_type::FOLDER, 0, -1, 0, 0));
+                files.push_back(
+                    file_entry("/backup/cart/cart_0001.ofc", file_type::CART_BACKUP_FILE, 90, -1, 0, 1703936));
 
                 // GAMES/Pokemon
                 files.push_back(file_entry("/GAMES/Pokemon", file_type::FOLDER, 1, 0, 1, 0));
@@ -301,6 +304,29 @@ namespace openflash
                     infos.savetype = result->savetype;
 
                 return infos;
+            }
+
+            // Only what the screens show.
+            const cart_layout::config &mock_cart_list()
+            {
+                constexpr int count = 10;
+
+                for (int i = 0; i < count; ++i)
+                {
+                    const auto &rom = mock_roms_infos[i];
+                    auto &game = cart_list.games[i];
+                    game.size = 4 << (20 + i % 3);
+                    game.first_block = static_cast<uint8_t>(8 * (i + 1));
+                    game.blocks = 8;
+
+                    for (int j = 0; j < rom.title.size() && j < cart_layout::title_size; ++j)
+                        game.title[j] = rom.title[j];
+
+                    cart_list.saves.save_class[i] = i % 4 ? cart_layout::class_sram : cart_layout::class_none;
+                }
+
+                cart_list.count = count;
+                return cart_list;
             }
         }
     }

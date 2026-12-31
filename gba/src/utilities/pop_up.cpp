@@ -17,11 +17,31 @@ namespace openflash
 {
     namespace gba
     {
-        pop_up::pop_up(const bn::string_view &title,
+        namespace
+        {
+            // Details below the title, and the buttons under them.
+            constexpr int details_y = -4;
+            constexpr int details_spacing = 9;
+            constexpr int buttons_with_details_y = 26;
+
+            // Takes the first line out of text.
+            bn::string_view next_line(bn::string_view &text)
+            {
+                int size = 0;
+
+                while (size < text.size() && text[size] != '\n')
+                    ++size;
+
+                const bn::string_view line = text.substr(0, size);
+                text = size < text.size() ? text.substr(size + 1) : bn::string_view();
+                return line;
+            }
+        }
+
+        pop_up::pop_up(const bn::string_view &message,
                        bool cancellable,
                        bool acceptable,
                        bn::sprite_ptr *cursor_sprite_ptr) :
-            _title(title),
             _pop_up_bg(),
             _text_generator_8x16(bn::sprite_text_generator(common::variable_8x16_sprite_font)),
             _text_generator_8x8(bn::sprite_text_generator(common::variable_8x8_sprite_font)),
@@ -44,7 +64,12 @@ namespace openflash
             _pop_up_bg->put_above();
             bn::bg_tiles::set_allow_offset(true);
 
-            text_helpers::draw_centered(_text_generator_8x16, _title, -title_y - 8, _text_sprites);
+            bn::string_view details = message;
+            text_helpers::draw_centered(_text_generator_8x16, next_line(details), -title_y - 8, _text_sprites);
+            const int buttons_y = details.empty() ? title_y : buttons_with_details_y;
+
+            for (int y = details_y; !details.empty(); y += details_spacing)
+                text_helpers::draw_centered_at(_text_generator_8x8, next_line(details), title_x, y, _text_sprites);
 
             bn::string<64> body_text;
 
@@ -63,7 +88,7 @@ namespace openflash
                 body_text += "Please wait...";
             }
 
-            text_helpers::draw_centered_at(_text_generator_8x8, body_text, title_x, title_y, _text_sprites);
+            text_helpers::draw_centered_at(_text_generator_8x8, body_text, title_x, buttons_y, _text_sprites);
 
             for (auto &sprite : _text_sprites)
                 sprite.set_bg_priority(0);

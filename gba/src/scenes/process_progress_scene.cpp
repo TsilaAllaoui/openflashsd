@@ -16,6 +16,7 @@
 #include "api/process_info_api.h"
 #include "scene_state_machine.h"
 #include "process_progress_scene.h"
+#include "process_texts.h"
 #include "utilities/text_helpers.h"
 #include "process_progress_scene_bg.h"
 #include "common_variable_8x16_sprite_font.h"
@@ -24,15 +25,6 @@ namespace openflash
 {
     namespace gba
     {
-        namespace
-        {
-            // Stopping a read is harmless. Stopping a write leaves a broken cartridge.
-            bool can_cancel(process_type type)
-            {
-                return type == process_type::DUMPING || type == process_type::BACKUP_SAVE;
-            }
-        }
-
         process_progress_scene::process_progress_scene() :
             _type(scene_type::PROCESS_PROGRESS),
             _background(),
@@ -43,7 +35,8 @@ namespace openflash
             _current_cart_infos(),
             _progress_index(3),
             _pending_process_infos_request(request_status::IDLE),
-            _confirming_cancel(false)
+            _confirming_cancel(false),
+            _asking(false)
         {
             _sprites.emplace_back(bn::sprite_items::arrow.create_sprite(5, -10));
             _sprites.emplace_back(bn::sprite_items::info.create_sprite(-bn::display::width() / 2 + 30, 60));
@@ -78,23 +71,22 @@ namespace openflash
                 return;
             }
 
+            if (!process_api.get_question().empty())
+            {
+                _asking = true;
+                _pop_up.emplace(process_api.get_question(), true, true);
+                _pop_up->render();
+                return;
+            }
+
             if (current_process_infos.progress >= 100)
             {
                 if (!_pop_up)
                 {
-                    bn::string<18> popup_header;
-
-                    if (type == process_type::DUMPING)
-                        popup_header = "Dump complete!";
-                    else if (type == process_type::FLASHING)
-                        popup_header = "Flash complete!";
-                    else if (type == process_type::BACKUP_SAVE)
-                        popup_header = "Backup complete!";
-                    else
-                        popup_header = "Restore complete!";
+                    const auto &result = process_api.get_result();
 
                     set_content_priority(1);
-                    _pop_up.emplace(popup_header, true, false);
+                    _pop_up.emplace(result.empty() ? process_texts::get_result(type) : result, true, false);
                     _pop_up->render();
                 }
 
@@ -111,7 +103,16 @@ namespace openflash
 
             bn::string<max_character_count> header_text;
 
-            if (!process_api.get_file_path().empty())
+            const auto &choice = flash_context::instance().get_cart_choice();
+            const bool making_backup = current_process_infos.status == process_status::SAFETY_BACKUP;
+
+            if (type == process_type::CART_ERASE && choice && !making_backup)
+            {
+                header_text = "Game: \"";
+                header_text += choice->game_title;
+                header_text += "\"";
+            }
+            else if (!process_api.get_file_path().empty())
             {
                 header_text = "Path: \"";
                 header_text += process_api.get_file_path();
@@ -122,7 +123,7 @@ namespace openflash
                 if (!_current_cart_infos.has_value())
                     BN_ERROR("Cart infos is nullopt");
 
-                header_text = "Path: \"/dump/";
+                header_text = "Path: \"/dump/roms/";
                 header_text += _current_cart_infos->cart_rom_infos.name;
                 header_text += ".gba\"";
             }
@@ -142,7 +143,7 @@ namespace openflash
                 if (!_current_cart_infos.has_value())
                     BN_ERROR("Cart infos is nullopt");
 
-                header_text = "Path: \"/saves/";
+                header_text = "Path: \"/dump/saves/";
                 header_text += _current_cart_infos->cart_rom_infos.name;
                 header_text += ".sav\"";
             }
@@ -168,7 +169,8 @@ namespace openflash
             }
 
             text_helpers::draw_centered_at(_text_generator,
-                                           can_cancel(type) ? "KEEP POWER ON  B: CANCEL" : "DO NOT POWER OFF CONSOLE",
+                                           only_reads_cart(type) ? "KEEP POWER ON  B: CANCEL"
+                                                                 : "DO NOT POWER OFF CONSOLE",
                                            10,
                                            60,
                                            _text_sprites);
@@ -181,14 +183,7 @@ namespace openflash
 
             bn::string<32> status_text = "Status: ";
 
-            if (type == process_type::DUMPING)
-                status_text += "READING CART";
-            else if (type == process_type::FLASHING)
-                status_text += "WRITING CART";
-            else if (type == process_type::BACKUP_SAVE)
-                status_text += "READING SAVE";
-            else
-                status_text += "WRITING SAVE";
+            status_text += process_texts::get_status(current_process_infos.status);
 
             text_helpers::draw_centered_at(_text_generator, status_text, 0, 15, _text_sprites);
 
@@ -247,6 +242,7 @@ namespace openflash
         {
             _pop_up.reset();
             _confirming_cancel = false;
+            _asking = false;
             _current_cart_infos = flash_context::instance().get_current_cart_infos();
             _progress_index = 3;
             _pending_process_infos_request = request_status::IDLE;
@@ -327,11 +323,22 @@ namespace openflash
                 if (_pop_up->is_open())
                     return;
 
-                const bool keep_going = _confirming_cancel
-                                        && _pop_up->get_confirmation_response() == confirmation_request_status::NEGATIVE;
+                const auto answer = _pop_up->get_confirmation_response();
+                const bool accepted = _asking && answer == confirmation_request_status::POSITIVE;
+                const bool keep_going = accepted
+                                        || (_confirming_cancel && answer == confirmation_request_status::NEGATIVE);
 
                 _pop_up.reset();
                 _confirming_cancel = false;
+                _asking = false;
+
+                if (accepted)
+                {
+                    auto &process_api = api::process_info_api::instance();
+                    process_api.accept_question();
+                    process_api.request_process_infos();
+                    _pending_process_infos_request = request_status::PENDING;
+                }
 
                 // Leaving this screen stops the process, see exit().
                 if (!keep_going)
@@ -342,7 +349,7 @@ namespace openflash
 
             const auto type = flash_context::instance().get_requested_process_type();
 
-            if (type.has_value() && can_cancel(type.value()) && bn::keypad::b_pressed())
+            if (type.has_value() && only_reads_cart(type.value()) && bn::keypad::b_pressed())
             {
                 _confirming_cancel = true;
                 _pop_up.emplace("Stop backup?", true, true);

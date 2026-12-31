@@ -25,8 +25,21 @@ namespace openflash
             bn::sprite_text_generator _text_generator_8x8;
             bn::vector<bn::sprite_ptr, 32> _text_sprites;
             int _current_menu_index;
+            bool _cart_tools_available = false; // Only for multi-game cartridges
+            bool _showing_cart_tools = false;
             bool _pending_cart_infos_request;
             bn::optional<pop_up> _popup;
+
+            void move_selector(int index);
+            void show_page(bool cart_tools);
+            void choose();
+
+#ifndef USEMOCK
+            int _frames_until_job_request = 0;
+            uint8_t _job_sequence = 0;
+
+            void check_terminal_job();
+#endif
 
         public:
             main_menu_bg_scene();

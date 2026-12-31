@@ -3,6 +3,7 @@
 
 #include "cart_reader.h"
 #include "crc16.h"
+#include "multi_cart.h"
 #include "rom_info_api.h"
 
 #ifdef USEMOCK
@@ -77,6 +78,13 @@ namespace openflash
             // The cartridge sits in the GBA slot, which the ESP32 cannot see, so read it here.
             if (!_current_cart_infos.has_value())
             {
+                if (read_multi_cart())
+                {
+                    _loading = false;
+                    _response_ready = true;
+                    return;
+                }
+
                 uint8_t header[rom_header_size];
                 cart_reader::read_rom(0, header, rom_header_size);
 
@@ -134,6 +142,70 @@ namespace openflash
 #endif
         }
 
+#ifndef USEMOCK
+        // The game list holds everything about the last played game. Its ROM may not be visible.
+        bool cart_api::read_multi_cart()
+        {
+            const auto state = multi_cart::load();
+
+            if (state == multi_cart::state::NOT_FOUND)
+                return false;
+
+            _current_cart_infos.emplace();
+            auto &infos = *_current_cart_infos;
+            auto &rom = infos.cart_rom_infos;
+            const auto *game = multi_cart::get_active_game();
+            rom.complement_checksum = 0;
+            rom.header_valid = game;
+            rom.savetype = save_type::UNKNOWN;
+
+            if (!game)
+            {
+                infos.name = state == multi_cart::state::DAMAGED      ? "List damaged"
+                             : state == multi_cart::state::UNFINISHED ? "Finish it in GBABR"
+                                                                      : "No last game found";
+                return true;
+            }
+
+            for (int i = 0; i < cart_layout::title_size && game->title[i]; ++i)
+                rom.name.push_back(game->title[i]);
+
+            for (int i = 0; i < 4; ++i)
+                rom.game_code.push_back(static_cast<char>(game->code >> (i * 8)));
+
+            infos.name = rom.name;
+            infos.rom_size = game->size;
+
+            switch (multi_cart::get_active_class())
+            {
+                case cart_layout::class_sram:
+                    rom.savetype = save_type::SRAM_32K;
+                    break;
+
+                case cart_layout::class_eeprom_512b:
+                    rom.savetype = save_type::EEPROM_512B;
+                    break;
+
+                case cart_layout::class_eeprom_8k:
+                    rom.savetype = save_type::EEPROM_8K;
+                    break;
+
+                case cart_layout::class_flash_64k:
+                    rom.savetype = save_type::FLASH_64K;
+                    break;
+
+                case cart_layout::class_flash_128k:
+                    rom.savetype = save_type::FLASH_128K;
+                    break;
+
+                default:
+                    break;
+            }
+
+            return true;
+        }
+#endif
+
         bool cart_api::response_available() const
         {
             return _response_ready && _current_cart_infos.has_value();
@@ -145,6 +217,13 @@ namespace openflash
                 BN_ERROR("Cart infos is nullopt");
 
             return *_current_cart_infos;
+        }
+
+        void cart_api::forget_cart()
+        {
+#ifndef USEMOCK
+            _known_rom_size = 0;
+#endif
         }
         }
     }

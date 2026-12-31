@@ -4,6 +4,7 @@ extern "C"
     #include <ugba/interrupts.h>
 }
 #include "gba_uart.h"
+#include "fast_port.h"
 
 namespace openflash
 {
@@ -74,6 +75,16 @@ namespace openflash
             return true;
         }
 
+        bool send_fast_block(const uint8_t *, int)
+        {
+            return false;
+        }
+
+        bool receive_fast_block(uint8_t *, int)
+        {
+            return false;
+        }
+
 #else
 
         namespace
@@ -81,6 +92,10 @@ namespace openflash
             volatile uint16_t &REG_SIOCNT = *reinterpret_cast<volatile uint16_t *>(0x04000128);
             volatile uint16_t &REG_SIODATA8 = *reinterpret_cast<volatile uint16_t *>(0x0400012A);
             volatile uint16_t &REG_RCNT = *reinterpret_cast<volatile uint16_t *>(0x04000134);
+            volatile uint16_t &INTERRUPTS_ENABLED = *reinterpret_cast<volatile uint16_t *>(0x04000208);
+            const volatile uint16_t &SCREEN_LINE = *reinterpret_cast<const volatile uint16_t *>(0x04000006);
+
+            static constexpr uint16_t NORMAL_32_BITS = 1 << 12;
 
             static constexpr uint16_t UART_BAUD_115200 = 3;
 
@@ -155,6 +170,47 @@ namespace openflash
             {
                 drain_hardware_receive_fifo();
             }
+
+            void start_uart()
+            {
+                REG_RCNT = 0;
+
+                // Enter UART mode with FIFO disabled first.
+                // This resets the UART FIFO state.
+                REG_SIOCNT = UART_MODE;
+
+                REG_SIOCNT = UART_BAUD_115200 | UART_8_BITS | UART_FIFO_ENABLE | UART_SEND_ENABLE | UART_RECEIVE_ENABLE
+                             | UART_MODE | UART_IRQ_ENABLE;
+            }
+
+            // Returns the enabled interrupts, for leave_fast_mode().
+            uint16_t enter_fast_mode()
+            {
+                // An interrupt between two words would come too late for the ESP32's clock.
+                const uint16_t old_interrupts = INTERRUPTS_ENABLED;
+                INTERRUPTS_ENABLED = 0;
+
+                // Up to 5 bytes of the request are still leaving the UART, 87 us each. A screen line
+                // is 73 us. The ESP32 waits 1.2 ms before it starts the clock.
+                for (int lines = 0; lines < 9; ++lines)
+                {
+                    const uint16_t line = SCREEN_LINE;
+
+                    while (SCREEN_LINE == line)
+                    {
+                    }
+                }
+
+                REG_SIOCNT = 0;
+                REG_SIOCNT = NORMAL_32_BITS;
+                return old_interrupts;
+            }
+
+            void leave_fast_mode(uint16_t old_interrupts)
+            {
+                start_uart();
+                INTERRUPTS_ENABLED = old_interrupts;
+            }
         }
 
         void uart_init()
@@ -164,12 +220,6 @@ namespace openflash
             hardware_rx_overflow = false;
             hardware_uart_error = false;
 
-            REG_RCNT = 0;
-
-            // Enter UART mode with FIFO disabled first.
-            // This resets the UART FIFO state.
-            REG_SIOCNT = UART_MODE;
-
             IRQ_SetHandler(
                 UGBA_IRQ_SERIAL,
                 uart_interrupt_handler);
@@ -177,14 +227,23 @@ namespace openflash
             IRQ_Enable(
                 UGBA_IRQ_SERIAL);
 
-            REG_SIOCNT =
-                UART_BAUD_115200 |
-                UART_8_BITS |
-                UART_FIFO_ENABLE |
-                UART_SEND_ENABLE |
-                UART_RECEIVE_ENABLE |
-                UART_MODE |
-                UART_IRQ_ENABLE;
+            start_uart();
+        }
+
+        bool send_fast_block(const uint8_t *data, int size)
+        {
+            const uint16_t old_interrupts = enter_fast_mode();
+            const bool sent = shift_out_words(reinterpret_cast<const uint32_t *>(data), size / 4);
+            leave_fast_mode(old_interrupts);
+            return sent;
+        }
+
+        bool receive_fast_block(uint8_t *data, int size)
+        {
+            const uint16_t old_interrupts = enter_fast_mode();
+            const bool received = shift_in_words(reinterpret_cast<uint32_t *>(data), size / 4);
+            leave_fast_mode(old_interrupts);
+            return received;
         }
 
         void uart_send(uint8_t byte)

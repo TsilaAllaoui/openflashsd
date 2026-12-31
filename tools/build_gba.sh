@@ -151,7 +151,7 @@ generate_lua_runtime()
     local mailbox_address
     mailbox_address="0x${mailbox_hex^^}"
 
-    mkdir -p "$(dirname "$LUA_RUNTIME")" "$VIRTUAL_SD/dump" "$VIRTUAL_SD/saves"
+    mkdir -p "$(dirname "$LUA_RUNTIME")" "$VIRTUAL_SD/dump/roms" "$VIRTUAL_SD/dump/saves"
 
     python3 - "$LUA_TEMPLATE" "$LUA_RUNTIME" "$mailbox_address" "$VIRTUAL_SD" <<'PY'
 import json

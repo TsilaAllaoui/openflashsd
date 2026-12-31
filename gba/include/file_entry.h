@@ -46,6 +46,7 @@ namespace openflash
             bool is_file() const;
             bool is_gba_file() const;
             bool is_save_file() const;
+            bool is_cart_backup() const;
 
             rom_infos get_gba_file_info(uint8_t *rom_bytes);
         };

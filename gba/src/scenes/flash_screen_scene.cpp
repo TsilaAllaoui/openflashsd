@@ -102,11 +102,7 @@ namespace openflash
             text_helpers::draw_centered(_text_generator_8x16, cart_infos_text, 30, _text_sprites);
 
             text_helpers::draw_centered(_text_generator_8x8,
-#ifdef USEMOCK
                                         "A: Flash  B: Back  SELECT: Refresh Cart",
-#else
-                                        "B: Back  SELECT: Refresh Cart",
-#endif
                                         65,
                                         _text_sprites);
 
@@ -189,8 +185,6 @@ namespace openflash
                 return;
             }
 
-#ifdef USEMOCK
-            // Real flashing is not available yet, only its simulation.
             if (bn::keypad::a_pressed())
             {
                 set_content_priority(1);
@@ -198,7 +192,6 @@ namespace openflash
                 _pop_up->render();
                 return;
             }
-#endif
 
             if (bn::keypad::b_pressed())
             {

@@ -37,6 +37,7 @@ namespace openflash
             bn::vector<int, max_navigation_depth> _history;
             bn::string<max_file_path_character> _current_path;
             bool _restore_history;
+            bool _warn_missing_files;
             bn::optional<file_type> _file_filter;
             bool _pending_rom_infos_request;
             bool _pending_cart_infos_request;

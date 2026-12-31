@@ -31,7 +31,7 @@ namespace openflash
             virtual void render();
             virtual void update();
             virtual void dismiss();
-            void update_position(int index);
+            void update_position(int index, const bn::string_view &title);
         };
     }
 }

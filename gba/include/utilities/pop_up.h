@@ -19,7 +19,6 @@ namespace openflash
         class pop_up : public i_pop_up
         {
         private:
-            bn::string_view _title;
             bn::optional<bn::regular_bg_ptr> _pop_up_bg;
             bn::sprite_text_generator _text_generator_8x16;
             bn::sprite_text_generator _text_generator_8x8;
@@ -32,7 +31,8 @@ namespace openflash
             bool _open;
 
         public:
-            pop_up(const bn::string_view &title,
+            // The first line of the message is its title. Up to three more lines have a smaller font.
+            pop_up(const bn::string_view &message,
                    bool cancellable = true,
                    bool acceptable = false,
                    bn::sprite_ptr *cursor_sprite_ptr = nullptr);

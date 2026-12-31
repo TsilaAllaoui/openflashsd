@@ -1,3 +1,6 @@
 [submodule "gba/lib/butano"]
         path = gba/lib/butano
         url = https://github.com/gvaliente/butano
+[submodule "esp32/lib/libgbasave"]
+	path = esp32/lib/libgbasave
+	url = https://github.com/TsilaAllaoui/libgbasave

@@ -25,6 +25,8 @@ namespace openflash
 
             // offset and size must be even.
             void read_rom(uint32_t offset, uint8_t *output, int size);
+            // The ROM is directly readable, so it can be sent without copying it first.
+            const uint8_t *rom_data(uint32_t offset);
 
             // The ROM does not state its size. It is found from where its data ends or repeats.
             uint32_t find_rom_size();

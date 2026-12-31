@@ -13,7 +13,12 @@ namespace openflash
             DUMP_ROM_INFO,
             SAVE_PROCESS_SCREEN,
             SAVE_PROCESS_SELECTION_SCREEN,
-            PROCESS_PROGRESS
+            PROCESS_PROGRESS,
+
+            // Cart Tools, only for multi-game cartridges
+            CART_GAMES,
+            CART_BACKUP,
+            CART_RESTORE
         };
     }
 }

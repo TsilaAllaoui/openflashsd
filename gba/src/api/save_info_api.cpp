@@ -1,5 +1,4 @@
 #include "save_info_api.h"
-#include "process_infos.h"
 
 namespace openflash
 {
@@ -16,13 +15,12 @@ namespace openflash
             bn::optional<save_infos> save_info_api::get_current_save_infos(const file_entry &file)
             {
 #ifdef USEMOCK
-            _current_save_infos.emplace(file, save_type::FLASH_128K, process_status::WRITING);
+                _current_save_infos.emplace(file, save_type::FLASH_128K);
 #else
-            (void) file;
-            _current_save_infos.reset();
-            // Request save information from ESP32 here.
+                // The cartridge decides which size is right, see process_info_api.
+                _current_save_infos.emplace(file, save_type::UNKNOWN);
 #endif
-            return _current_save_infos;
+                return _current_save_infos;
             }
         }
     }

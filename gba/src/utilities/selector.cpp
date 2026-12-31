@@ -19,9 +19,6 @@ constexpr bn::array<bn::point, 3> selector_positions = {bn::point(19, 88),
                                                         bn::point(99, 88),
                                                         bn::point(172, 88)};
 
-constexpr bn::array<bn::string_view, 3> titles = {" Flash Cart",
-                                                  "Cart Dump",
-                                                  "Save Manager"};
 
 namespace openflash
 {
@@ -70,10 +67,7 @@ namespace openflash
                         color_helpers::replace_bg_color(*_selector_bg, second_color, first_color);
                     change = !change;
                 }
-                return;
             }
-
-            update_position(0);
         }
 
         void selector::update()
@@ -87,7 +81,7 @@ namespace openflash
             _bg_map.reset();
         }
 
-        void selector::update_position(int index)
+        void selector::update_position(int index, const bn::string_view &title)
         {
             if (!_selector_bg)
             {
@@ -110,7 +104,7 @@ namespace openflash
             const int text_y = position.y() - bn::display::height() / 2 - title_offset_y;
 
             text_helpers::draw_centered_at(_text_generator,
-                                           titles[index],
+                                           title,
                                            text_x - (index == 2 ? 4 : 0),
                                            text_y,
                                            _text_sprites);

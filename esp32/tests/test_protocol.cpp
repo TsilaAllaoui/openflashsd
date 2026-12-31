@@ -4,13 +4,16 @@
 #include <sstream>
 #include <optional>
 #include <iostream>
+#include <algorithm>
 
 #include "common.h"
+#include "fast_link.h"
 #include "protocol.h"
 #include "utilities.h"
 #include "config/config.h"
 #include "request_sender.h"
 #include "request_handler.h"
+#include "save_patcher.h"
 #include "mock_filesystem.h"
 #include "packet_stream_parser.h"
 
@@ -646,7 +649,11 @@ bool test_non_consummed_file_list()
         if (response_status != static_cast<uint8_t>(expected_status))
             return false;
 
-        if (payload_size != response_protocol.payload.size() - 5)
+        // The last packet ends with the number of files in the whole folder.
+        const bool last_packet = response_index + 1 == responses.size();
+
+        if (payload_size != response_protocol.payload.size() - (last_packet ? 7 : 5)
+            || response_protocol.payload.size() > config.max_payload_size)
             return false;
 
         for (uint16_t i = 0; i < file_count; i++)
@@ -669,6 +676,11 @@ bool test_non_consummed_file_list()
 
             files.emplace_back(file);
         }
+
+        uint16_t total = 0;
+
+        if (last_packet && (!read_u16(response_protocol.payload, offset, total) || total != expected_files.size()))
+            return false;
 
         if (offset != response_protocol.payload.size())
             return false;
@@ -759,7 +771,7 @@ bool test_backup_upload()
     {
         std::vector<uint8_t> payload;
         append_u32(payload, size);
-        append_string(payload, "/saves/GAME.sav");
+        append_string(payload, "/dump/saves/GAME.sav");
         return send(command::BEGIN_FILE, payload);
     };
 
@@ -778,25 +790,25 @@ bool test_backup_upload()
         return false;
 
     // Complete upload with every request sent twice, as after a lost reply.
-    if (begin(5) != status::OK || begin(5) != status::OK || used_path != "/saves/GAME.sav")
+    if (begin(5) != status::OK || begin(5) != status::OK || used_path != "/dump/saves/GAME.sav")
         return false;
     if (write(0, {1, 2, 3}) != status::OK || write(0, {1, 2, 3}) != status::OK)
         return false;
     if (write(4, {5}) != status::INVALID_PAYLOAD || write(3, {4, 5, 6}) != status::INVALID_PAYLOAD)
         return false;
-    if (fs.exists("/saves/GAME.sav") || write(3, {4, 5}) != status::OK)
+    if (fs.exists("/dump/saves/GAME.sav") || write(3, {4, 5}) != status::OK)
         return false;
     if (send(command::END_FILE, {}) != status::OK || send(command::END_FILE, {}) != status::OK)
         return false;
-    if (fs.files.size() != 1 || fs.files["/saves/GAME.sav"] != expected)
+    if (fs.files.size() != 1 || fs.files["/dump/saves/GAME.sav"] != expected)
         return false;
 
     // A second backup gets a new name, and cancelling it leaves only the first one.
-    if (begin(5) != status::OK || used_path != "/saves/GAME_2.sav" || write(0, {9}) != status::OK)
+    if (begin(5) != status::OK || used_path != "/dump/saves/GAME_2.sav" || write(0, {9}) != status::OK)
         return false;
     if (send(command::END_FILE, {}) != status::ERROR)
         return false;
-    if (fs.files.size() != 1 || fs.files["/saves/GAME.sav"] != expected)
+    if (fs.files.size() != 1 || fs.files["/dump/saves/GAME.sav"] != expected)
         return false;
 
     // Full card: the partial file is removed.
@@ -807,6 +819,447 @@ bool test_backup_upload()
     return send(command::END_FILE, {}) == status::ERROR && fs.files.size() == 1;
 }
 
+bool test_fast_blocks()
+{
+    std::cout << "[TEST] Fast backup blocks" << std::endl;
+
+    // Plays the GBA: sends the data as words followed by their CRC, damaged on request.
+    struct fake_link : i_fast_link
+    {
+        std::vector<uint8_t> data;
+        bool damaged = false;
+        int blocks = 0;
+
+        void receive(uint32_t *words, size_t count, unsigned) override
+        {
+            uint32_t crc = fast_crc_start;
+            for (size_t i = 0; i + 1 < count; i++)
+            {
+                words[i] = data[i * 4] | (data[i * 4 + 1] << 8) | (data[i * 4 + 2] << 16)
+                           | (static_cast<uint32_t>(data[i * 4 + 3]) << 24);
+                crc = update_fast_crc(crc, words[i]);
+            }
+            words[count - 1] = crc;
+            if (damaged)
+                words[0] ^= 0x100;
+            blocks++;
+        }
+
+        void send(const uint32_t *, size_t, unsigned) override
+        {
+        }
+    };
+
+    // Check value of the standard CRC32 for the bytes "12345678".
+    if (~update_fast_crc(update_fast_crc(fast_crc_start, 0x34333231), 0x38373635) != 0x9AE0DAAF)
+        return false;
+
+    mock_filesystem fs;
+    fake_link link;
+    request_handler handler(fs, &link);
+    request_handler slow_handler(fs);
+
+    auto send = [](request_handler &target, command cmd, const std::vector<uint8_t> &payload)
+    {
+        protocol request;
+        request.cmd = cmd;
+        request.payload = payload;
+        return static_cast<status>(target.handle(request)[0].payload[0]);
+    };
+
+    auto write_fast = [&](uint32_t offset, const std::vector<uint8_t> &data, uint16_t clock = 1000)
+    {
+        std::vector<uint8_t> payload;
+        append_u32(payload, offset);
+        append_u16(payload, static_cast<uint16_t>(data.size()));
+        append_u16(payload, clock);
+        link.data = data;
+        return send(handler, command::WRITE_FAST, payload);
+    };
+
+    std::vector<uint8_t> begin;
+    append_u32(begin, 12);
+    append_string(begin, "/dump/roms/GAME.gba");
+
+    if (write_fast(0, {1, 2, 3, 4}) != status::ERROR || send(handler, command::BEGIN_FILE, begin) != status::OK)
+        return false;
+
+    // Refused before touching the cable.
+    if (write_fast(0, {1, 2, 3}) != status::INVALID_PAYLOAD || write_fast(0, {1, 2, 3, 4}, 0) != status::INVALID_PAYLOAD
+        || send(slow_handler, command::WRITE_FAST, {}) != status::INVALID_COMMAND || link.blocks != 0)
+        return false;
+
+    link.damaged = true;
+    if (write_fast(0, {1, 2, 3, 4, 5, 6, 7, 8}) != status::TRANSFER_ERROR)
+        return false;
+
+    link.damaged = false;
+    if (write_fast(0, {1, 2, 3, 4, 5, 6, 7, 8}) != status::OK || write_fast(0, {1, 2, 3, 4, 5, 6, 7, 8}) != status::OK)
+        return false;
+
+    // The reply got lost and the GBA went back to the UART, whose blocks have another size.
+    if (send(handler, command::WRITE_FILE, {0, 0, 0, 0, 1, 2, 3, 4, 5}) != status::OK
+        || send(handler, command::WRITE_FILE, {5, 0, 0, 0, 6, 7, 8, 9, 10}) != status::OK
+        || send(handler, command::WRITE_FILE, {10, 0, 0, 0, 11, 12}) != status::OK
+        || send(handler, command::END_FILE, {}) != status::OK)
+        return false;
+
+    return fs.files["/dump/roms/GAME.gba"] == std::vector<uint8_t>{1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12};
+}
+
+bool test_file_download()
+{
+    std::cout << "[TEST] File download" << std::endl;
+
+    struct fake_link : i_fast_link
+    {
+        std::vector<uint32_t> sent;
+
+        void receive(uint32_t *, size_t, unsigned) override
+        {
+        }
+
+        void send(const uint32_t *words, size_t count, unsigned) override
+        {
+            sent.assign(words, words + count);
+        }
+    };
+
+    mock_filesystem fs;
+    fake_link link;
+    request_handler handler(fs, &link);
+    fs.files["/GAME.gba"] = {1, 2, 3, 4, 5, 6};
+
+    auto send = [&](command cmd, const std::vector<uint8_t> &payload)
+    {
+        protocol request;
+        request.cmd = cmd;
+        request.payload = payload;
+        return handler.handle(request)[0].payload;
+    };
+
+    auto open = [&](const std::string &path)
+    {
+        std::vector<uint8_t> payload;
+        append_string(payload, path);
+        return send(command::OPEN_FILE, payload);
+    };
+
+    const std::vector<uint8_t> error = {static_cast<uint8_t>(status::ERROR)};
+    const std::vector<uint8_t> invalid = {static_cast<uint8_t>(status::INVALID_PAYLOAD)};
+
+    // Nothing open yet.
+    if (send(command::READ_FILE, {0, 0, 0, 0, 4, 0}) != error)
+        return false;
+
+    if (open("/missing.gba") != std::vector<uint8_t>{static_cast<uint8_t>(status::NOT_FOUND)}
+        || open("/GAME.gba") != std::vector<uint8_t>{0, 6, 0, 0, 0})
+        return false;
+
+    // The end of the file is filled up with 0xFF.
+    if (send(command::READ_FILE, {0, 0, 0, 0, 4, 0}) != std::vector<uint8_t>{0, 1, 2, 3, 4}
+        || send(command::READ_FILE, {4, 0, 0, 0, 4, 0}) != std::vector<uint8_t>{0, 5, 6, 0xFF, 0xFF}
+        || send(command::READ_FILE, {6, 0, 0, 0, 4, 0}) != error || send(command::READ_FILE, {0, 0}) != invalid)
+        return false;
+
+    // Fast block at 1000 kHz: the data goes over the link and the reply only has the status.
+    const uint32_t crc = update_fast_crc(update_fast_crc(fast_crc_start, 0x04030201), 0xFFFF0605);
+
+    if (send(command::READ_FAST, {0, 0, 0, 0, 8, 0, 0xE8, 3}) != std::vector<uint8_t>{0}
+        || link.sent != std::vector<uint32_t>{0x04030201, 0xFFFF0605, crc})
+        return false;
+
+    // Refused without touching the cable: bad size, bad offset.
+    link.sent.clear();
+    return send(command::READ_FAST, {0, 0, 0, 0, 3, 0, 0xE8, 3}) == invalid
+           && send(command::READ_FAST, {8, 0, 0, 0, 8, 0, 0xE8, 3}) == error && link.sent.empty();
+}
+
+bool test_save_patch()
+{
+    std::cout << "[TEST] Save patch" << std::endl;
+
+    mock_filesystem fs;
+    request_handler handler(fs);
+
+    auto send = [&](command cmd, const std::vector<uint8_t> &payload)
+    {
+        protocol request;
+        request.cmd = cmd;
+        request.payload = payload;
+        return handler.handle(request)[0].payload;
+    };
+
+    auto patch = [&](uint32_t bank_size)
+    {
+        std::vector<uint8_t> payload;
+        append_u32(payload, 0x1000000);
+        append_u32(payload, 0x20000);
+        append_u32(payload, bank_size);
+        append_u16(payload, 0x00F9);
+        return send(command::PATCH_SAVE, payload);
+    };
+
+    auto read = [&](uint32_t offset, uint16_t size)
+    {
+        std::vector<uint8_t> payload;
+        append_u32(payload, offset);
+        append_u16(payload, size);
+        return send(command::READ_FILE, payload);
+    };
+
+    std::vector<uint8_t> path;
+    append_string(path, "/GAME.gba");
+
+    // Larger than what is checked before one answer. An empty file has no save code.
+    constexpr uint32_t rom_size = 0x50000;
+    auto &rom = fs.files["/GAME.gba"];
+    rom.assign(rom_size, 0);
+
+    const std::vector<uint8_t> not_finished = {static_cast<uint8_t>(status::NOT_FINISHED_YET)};
+
+    if (patch(0x100000) != std::vector<uint8_t>{static_cast<uint8_t>(status::ERROR)}
+        || send(command::OPEN_FILE, path)[0] != 0 || patch(0x100000) != not_finished
+        || patch(0x100000) != std::vector<uint8_t>{0, static_cast<uint8_t>(save_patch::NO_SAVE)}
+        || send(command::PATCH_SAVE, {1, 2}) != std::vector<uint8_t>{static_cast<uint8_t>(status::INVALID_PAYLOAD)})
+        return false;
+
+    // The smallest SRAM game: start instruction, save library name, address of the interrupt handler.
+    const std::vector<uint8_t> entry = {0x2E, 0x00, 0x00, 0xEA};
+    const std::vector<uint8_t> irq = {0xFC, 0x7F, 0x00, 0x03};
+    const std::string library = "SRAM_V113";
+    std::copy(entry.begin(), entry.end(), rom.begin());
+    std::copy(library.begin(), library.end(), rom.begin() + 0x4000);
+    std::copy(irq.begin(), irq.end(), rom.begin() + 0x5000);
+
+    send(command::OPEN_FILE, path);
+
+    // This chip cannot be read while it is written, so the file stays as it is.
+    if (patch(0) != not_finished || patch(0) != std::vector<uint8_t>{0, static_cast<uint8_t>(save_patch::UNSUPPORTED)}
+        || read(0, 4) != std::vector<uint8_t>{0, 0x2E, 0, 0, 0xEA} || read(rom_size, 4)[0] == 0)
+        return false;
+
+    // Another target starts again. A repeated request returns the same result.
+    if (patch(0x100000) != not_finished)
+        return false;
+
+    const auto reply = patch(0x100000);
+    size_t offset = 2;
+    uint32_t code_start = 0;
+    uint32_t code_size = 0;
+    uint32_t area_size = 0;
+    uint32_t area = 0;
+
+    if (reply != patch(0x100000) || reply.size() != 19 || reply[0] != 0
+        || reply[1] != static_cast<uint8_t>(save_patch::SAVE_WITH_BUTTONS) || !read_u32(reply, offset, code_start)
+        || !read_u32(reply, offset, code_size) || !read_u32(reply, offset, area_size) || reply[offset++] != 1
+        || !read_u32(reply, offset, area))
+        return false;
+
+    // The code comes right after the game, the saves go into another bank.
+    if (code_start != rom_size || code_size == 0 || area_size != 0x100000 || area != 0x100000)
+        return false;
+
+    const auto start = read(0, 4);
+    const auto code = read(code_start - 4, 20);
+    const std::vector<uint8_t> new_irq = {0, 0xF4, 0x7F, 0x00, 0x03};
+
+    if (start[0] != 0 || std::equal(entry.begin(), entry.end(), start.begin() + 1) || read(0x5000, 4) != new_irq
+        || code[0] != 0 || code[1] != 0 || code[5] != 'G' || code[6] != 'B' || code[7] != 'F'
+        || read(code_start + code_size, 4)[0] == 0)
+        return false;
+
+    // The file on the card is never changed, and opening it again removes the patch.
+    send(command::OPEN_FILE, path);
+    return std::equal(entry.begin(), entry.end(), rom.begin()) && read(0, 4)[1] == 0x2E;
+}
+
+// Games built with a newer compiler have the same save functions with other instructions, so only
+// what they do can identify them. Each function here has just the parts that libgbasave looks for.
+bool test_recompiled_save()
+{
+    std::cout << "[TEST] Save patch for a recompiled game" << std::endl;
+
+    constexpr uint32_t rom_size = 0x20000;
+    constexpr uint32_t blank_start = 0x10000;
+
+    mock_filesystem fs;
+    auto &rom = fs.files["/GAME.gba"];
+    rom.assign(rom_size, 0);
+    std::fill(rom.begin() + blank_start, rom.end(), 0xFF);
+
+    auto put = [&](uint32_t offset, const std::vector<uint16_t> &code)
+    {
+        for (const uint16_t value : code)
+        {
+            rom[offset++] = static_cast<uint8_t>(value);
+            rom[offset++] = static_cast<uint8_t>(value >> 8);
+        }
+    };
+
+    auto put32 = [&](uint32_t offset, uint32_t value)
+    { put(offset, {static_cast<uint16_t>(value), static_cast<uint16_t>(value >> 16)}); };
+
+    auto call = [&](uint32_t from, uint32_t to)
+    {
+        const uint32_t distance = to - from - 4;
+        put(from,
+            {static_cast<uint16_t>(0xF000 | (distance >> 12 & 0x7FF)),
+             static_cast<uint16_t>(0xF800 | (distance >> 1 & 0x7FF))});
+    };
+
+    constexpr uint32_t switch_bank = 0x3000, read_id = 0x3040, read_core = 0x30C0, read = 0x3100;
+    constexpr uint32_t verify_core = 0x3180, verify = 0x31C0;
+    constexpr uint32_t erase_chip = 0x3240, erase_sector = 0x3280, write_sector = 0x32C0, write_byte = 0x3300;
+
+    // MOVS r0 with the flash commands, then a return. The addresses follow as literals.
+    put(switch_bank, {0x20AA, 0x2055, 0x20B0, 0x4770});
+    put(read_id, {0xB510, 0x20AA, 0x2055, 0x2090, 0x20F0, 0xBD10});
+    // Loops that copy and compare bytes
+    put(read_core, {0x7803, 0x700B, 0x3001, 0x3101, 0x4290, 0xD1F9, 0x4770});
+    put(verify_core, {0x7803, 0x780C, 0x42A3, 0xD102, 0x3001, 0x4290, 0xD1F8, 0x4770});
+
+    for (const uint32_t function : {read, verify})
+    {
+        std::vector<uint16_t> code(20, 0x46C0);
+        code[0] = 0xB510;
+        code[1] = 0x20AA;
+        code[2] = 0x2055;
+        code[3] = 0x20B0;
+        code[19] = 0xBD10;
+        put(function, code);
+        call(function + 8, switch_bank);
+        put32(function + 0x38, (function == read ? read_core : verify_core) + 0x08000001);
+    }
+
+    for (const uint32_t function : {erase_chip, erase_sector, write_sector, write_byte})
+    {
+        std::vector<uint16_t> code(20, 0x46C0);
+        code[0] = 0xB510;
+        code[19] = 0xBD10;
+        put(function, code);
+    }
+
+    for (const uint32_t literals : {switch_bank + 0x10, read_id + 0x10, read + 0x30, verify + 0x30})
+    {
+        put32(literals, 0x0E005555);
+        put32(literals + 4, 0x0E002AAA);
+    }
+
+    put32(read_id + 0x18, 0x0E000001);
+
+    // The table that names the functions for one chip, and the name of the library.
+    const std::string library = "FLASH1M_V103";
+    std::copy(library.begin(), library.end(), rom.begin() + 0x5000);
+    const std::vector<uint32_t> table = {write_byte + 0x08000001,
+                                         write_sector + 0x08000001,
+                                         erase_chip + 0x08000001,
+                                         erase_sector + 0x08000001,
+                                         switch_bank + 0x08000001,
+                                         0x08006000,
+                                         0x20000,
+                                         0x1000,
+                                         12 | 32 << 16,
+                                         0,
+                                         0x00010001,
+                                         0x09C2};
+
+    for (size_t i = 0; i < table.size(); ++i)
+        put32(0x5100 + i * 4, table[i]);
+
+    auto check = [&](save_patcher &patcher)
+    {
+        uint32_t size = 0;
+        fs.open_file("/GAME.gba", size);
+        auto state = patcher.check_fram(size);
+
+        while (state == save_patcher::state::CHECKING)
+            state = patcher.check_fram(size);
+
+        return state;
+    };
+
+    save_patcher patcher(fs);
+
+    if (check(patcher) != save_patcher::state::READY || patcher.fram_plan()->save_type != SFW_SAVE_FLASH1024K)
+        return false;
+
+    const auto &plan = patcher.fram_plan()->save_plan;
+
+    for (const auto &[kind, offset] : std::vector<std::pair<int, uint32_t>>{{SFW_OP_FLASH_READ, read},
+                                                                            {SFW_OP_FLASH_ERASE_CHIP, erase_chip},
+                                                                            {SFW_OP_FLASH_ERASE_SECTOR, erase_sector},
+                                                                            {SFW_OP_FLASH_WRITE_SECTOR, write_sector},
+                                                                            {SFW_OP_FLASH_WRITE_BYTE, write_byte},
+                                                                            {SFW_OP_FLASH_IDENT, read_id},
+                                                                            {SFW_OP_FLASH_VERIFY, verify}})
+    {
+        const bool found = std::any_of(plan.op,
+                                       plan.op + plan.op_count,
+                                       [kind = kind, offset = offset](const SfwSaveOp &op)
+                                       { return op.kind == kind && op.offset == offset; });
+
+        if (!found)
+            return false;
+    }
+
+    // An instruction before the assumed start of the read function: patching there would be wrong.
+    save_patcher late_start(fs);
+    put(read - 2, {0x2503});
+
+    if (check(late_start) != save_patcher::state::UNSUPPORTED)
+        return false;
+
+    // Two functions that could be the right one: never guess.
+    save_patcher ambiguous(fs);
+    put(read - 2, {0});
+    std::copy(rom.begin() + read_id, rom.begin() + read_id + 0x20, rom.begin() + 0x3400);
+    return check(ambiguous) == save_patcher::state::UNSUPPORTED;
+}
+
+bool test_plan_cart(){
+    std::cout << "[TEST] Cart plan requests" << std::endl;
+
+    mock_filesystem fs;
+    request_handler handler(fs);
+
+    const auto install = static_cast<uint8_t>(cart_action::INSTALL);
+    const auto restore = static_cast<uint8_t>(cart_action::RESTORE);
+    const auto erase = static_cast<uint8_t>(cart_action::ERASE);
+    std::vector<uint8_t> no_path = {restore, 0, 1};
+    std::vector<uint8_t> too_long = no_path;
+    append_string(no_path, "");
+    append_string(too_long, "/backup/cart/cart_0001.ofc");
+    too_long.push_back(0);
+
+    // A choice from the screen that is incomplete or too long must never start anything.
+    const std::vector<std::vector<uint8_t>> malformed = {
+        {},
+        {static_cast<uint8_t>(erase + 1)},
+        {install},
+        {install, 0},
+        {erase, 0},
+        {erase, 0, 1, 2, 3},
+        {erase, 1, 1, 2, 3, 4, 5},
+        {restore, 0},
+        {restore, 0, 1},
+        no_path,
+        too_long,
+    };
+
+    for (const auto &payload : malformed)
+    {
+        protocol request;
+        request.cmd = command::PLAN_CART;
+        request.payload = payload;
+
+        if (handler.handle(request)[0].payload != std::vector<uint8_t>{static_cast<uint8_t>(status::INVALID_PAYLOAD)})
+            return false;
+    }
+
+    return true;
+}
+
 int main()
 {
     std::cout << "========== OPENFLASH PROTOCOL TEST ==========" << std::endl;
@@ -814,7 +1267,9 @@ int main()
     bool success = test_normal_packet() && test_garbage_before_packet() && test_corrupted_packet()
                    && test_incomplete_packet() && test_back_to_back_packets() && test_random_stream()
                    && test_nested_resynchronization() && test_ping_round_trip() && test_pings_round_trips_with_timeout()
-                   && test_non_consummed_file_list() && test_rom_info() && test_backup_upload();
+                   && test_non_consummed_file_list() && test_rom_info() && test_backup_upload()
+                   && test_fast_blocks() && test_file_download() && test_save_patch() && test_recompiled_save()
+                   && test_plan_cart();
 
     std::cout << std::endl;
 

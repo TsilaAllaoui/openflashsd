@@ -4,6 +4,7 @@
 #include "bn_core.h"
 
 #include "rom_infos.h"
+#include "cart_layout.h"
 #include "filesystem_api.h"
 
 namespace openflash
@@ -155,6 +156,7 @@ namespace openflash
             bn::array<uint8_t, gba_header_size> get_gba_header(bn::string_view filename_or_path);
             rom_infos get_gba_file_info(uint8_t *rom_bytes);
             const bn::vector<file_entry, max_file_count> &mock_file_entries();
+            const cart_layout::config &mock_cart_list();
         }
     }
 }

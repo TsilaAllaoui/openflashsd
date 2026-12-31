@@ -79,5 +79,10 @@ namespace openflash
         {
             return type == file_type::SAVE_FILE;
         }
+
+        bool file_entry::is_cart_backup() const
+        {
+            return type == file_type::CART_BACKUP_FILE;
+        }
     }
 }

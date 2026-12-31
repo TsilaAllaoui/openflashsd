@@ -68,11 +68,7 @@ namespace openflash
 
             _text_sprites.clear();
 
-            bool restoring = current_save_process_infos->status == process_status::WRITING;
-
-            bn::string<max_character_count> title_text = restoring ? "Restore save" : "Backup save";
-
-            text_helpers::draw_centered(_text_generator_8x16, title_text, screen_top + 12, _text_sprites);
+            text_helpers::draw_centered(_text_generator_8x16, "Restore save", screen_top + 12, _text_sprites);
 
             bn::string_view label = "Name:";
 
@@ -124,17 +120,12 @@ namespace openflash
 
             text_helpers::draw_centered(_text_generator_8x16, cart_name_text, screen_top + 95, _text_sprites);
 
-            text_helpers::draw_centered_at(_text_generator_8x16,
-                                           restoring ? "Restore" : "Backup",
-                                           20,
-                                           screen_top + 120,
-                                           _text_sprites);
+            text_helpers::draw_centered_at(_text_generator_8x16, "Restore", 20, screen_top + 120, _text_sprites);
 
-            bn::string<max_character_count> help_text = "A: ";
-            help_text += restoring ? "Restore" : "Backup";
-            help_text += " B: Back SELECT: Refresh cart";
-
-            text_helpers::draw_centered(_text_generator_8x8, help_text, 65, _text_sprites);
+            text_helpers::draw_centered(_text_generator_8x8,
+                                        "A: Restore B: Back SELECT: Refresh cart",
+                                        65,
+                                        _text_sprites);
 
             for (auto &sprite : _sprites)
                 sprite.set_visible(true);
@@ -156,7 +147,7 @@ namespace openflash
                 return;
             }
 
-            _sprites[arrow_index].set_horizontal_flip(current_save_process_infos->status == process_status::WRITING);
+            _sprites[arrow_index].set_horizontal_flip(true); // From the file to the cartridge
 
             for (auto &sprite : _sprites)
                 sprite.set_visible(false);
@@ -236,10 +227,7 @@ namespace openflash
                         return;
                     }
 
-                    if (current_save_process_infos->status == process_status::WRITING)
-                        flash_context::instance().set_requested_process_type(process_type::RESTORE_SAVE);
-                    else
-                        flash_context::instance().set_requested_process_type(process_type::BACKUP_SAVE);
+                    flash_context::instance().set_requested_process_type(process_type::RESTORE_SAVE);
 
                     _pop_up.reset();
 
@@ -289,16 +277,9 @@ namespace openflash
                     return;
                 }
 
-                bn::string<max_character_count> pop_up_header_text = current_save_process_infos->status
-                                                                             == process_status::WRITING
-                                                                         ? "Restore"
-                                                                         : "Backup";
-
-                pop_up_header_text += " Save?";
-
                 set_content_priority(1);
 
-                _pop_up.emplace(pop_up_header_text, true, true);
+                _pop_up.emplace("Restore Save?", true, true);
                 _pop_up->render();
 
                 return;
